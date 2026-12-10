@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.4 – Round 2 review remediation (R2-01, R2-02, R2-03, R2-06); Round 1: F-01, F-02, F-09, F-12, F-14 |
+| Version | 0.5 – Round 3 review remediation (R3-01, R3-02, R3-06, R3-08); 0.4 – Round 2 review remediation (R2-01, R2-02, R2-03, R2-06); Round 1: F-01, F-02, F-09, F-12, F-14 |
 | Status | Proposed – not approved |
 | Jira | JARVIS-15, JARVIS-20, JARVIS-29…31 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
@@ -50,7 +50,7 @@ flowchart LR
 | Item | What may be persisted | Where / how long |
 |---|---|---|
 | Chat message | Sanitised text only. The raw text never leaves process memory | `message`, conversation retention (§7) |
-| Voice input | **Audio:** Confidential by default; relayed in memory to the approved speech provider and **never stored** by JARVIS. **Transcript:** returned only to the user's input box; it is stored only if the user sends it, and then as sanitised chat text ([Integration §4.6](JARVIS_Integration_Architecture.md#46-speech-voice-input)) | `message` |
+| Voice input | **Status:** **planned but disabled for Release 1** (feature flag off) pending the PO decision OQ-25 and validation V-14. **Audio:** Confidential by default; reaches the speech provider **before** any sanitisation (R3-01); relayed in memory to the approved speech provider and **never stored** by JARVIS. **Transcript:** returned only to the user's input box; it is stored only if the user sends it, and then as sanitised chat text ([Integration §4.6](JARVIS_Integration_Architecture.md#46-speech-voice-input)) | `message` |
 | Attachment – original file | Kept only in the **quarantine** prefix until scanned and parsed. If Restricted data is detected, the original is **deleted** and only the redacted text is kept (the user is told). Otherwise the original moves to the clean prefix | Quarantine ≤ 24 h (failed files ≤ 7 days, §5.1); clean prefix until the document is deleted |
 | Attachment – derived text, chunks, embeddings | Sanitised text and embeddings of sanitised text | `document_chunk` |
 | Connector results (Jira, Gmail, Sheets …) | Sanitised, size-limited result; raw results are never stored | `tool_call` result 30 days (§7) |
@@ -66,6 +66,13 @@ flowchart LR
 
 A statistical recall score cannot prove that Restricted data is *never* sent to a model provider. The design therefore separates Restricted data into two groups and states the kind of assurance each one gets.
 
+**Scope of the guarantee (R3-01, R3-02).** OQ-05 ("Restricted data is always redacted and never sent") is a **policy objective**, not a universal technical guarantee. The decision itself is unchanged. Technically:
+
+- The text sanitisation boundary applies to **text model requests**, meaning LLM completion, streaming and embedding calls made through the Model Gateway's **text model contract**.
+- **Raw audio is outside that boundary.** It uses a separate **speech transcription contract** and reaches the speech provider **before** any transcript sanitisation, because audio cannot be redacted. Voice is **planned but disabled for Release 1** (feature flag off) pending the PO decision OQ-25 and validation V-14.
+- Within the text boundary, deterministic formats (group D) are redacted by code and tested at 100 %. Contextual content (group C) is detected statistically. Where detection or classification is uncertain or fails, the system fails closed (below).
+- Residual risks are recorded: contextual detection misses (R-23) and spoken Restricted data in raw audio if voice is ever enabled (R-24).
+
 | Group | Examples | Detection | Requirement | Kind of assurance |
 |---|---|---|---|---|
 | **D – deterministic identifiers and secrets** | Payment card numbers (Luhn check); Aadhaar numbers (12 digits, Verhoeff check); PAN; IFSC code next to an account number; Indian mobile numbers in contact fields; API keys and tokens with a known prefix or format (AWS access keys, GitHub, Google, Anthropic and OpenAI keys, JWTs, PEM private keys); credentials in connection strings and in `password=` / `secret:` key–value pairs | Deterministic code: regular expressions, checksums and key–value rules. Versioned as `sanitiser_version` | **100 % detection and redaction of every sample in the deterministic test corpus, in every channel listed below.** Any miss blocks the release ([QE §5.5](JARVIS_Quality_Engineering_Strategy.md#55-staged-datasets-evaluation-tiers-and-statistical-confidence-f-10)). Property-based tests also generate valid values in each format | **Guaranteed code behaviour for the specified formats.** Not guaranteed for values outside these formats: split across lines, spelled out in words, inside an image the OCR cannot read, or deliberately obfuscated |
@@ -79,20 +86,22 @@ A statistical recall score cannot prove that Restricted data is *never* sent to 
 | The classifier is uncertain: its Restricted score falls between the lower and upper thresholds, which are calibrated in V-04 | The segment is treated as Restricted. It is replaced by `[REDACTED:uncertain]` and the user is told, so they can rephrase. It is never sent unchanged |
 | Content exceeds the size limits (Security §11) | Rejected before detection. No partial checks |
 | The classifier returns anything other than a label from its fixed list (structured output) | Treated as a classifier failure (first row) |
-| Media that text detectors cannot read | Audio goes only to the approved speech provider ([Integration §4.6](JARVIS_Integration_Architecture.md#46-speech-voice-input)). For an image question (Phase 5), the image is OCR'd first. If the OCR text contains a group D value, only the redacted OCR text is sent, never the image. Otherwise the image may go to a vision route approved for its data class. Residual risk: content the OCR cannot read (for example handwriting) |
+| Media that text detectors cannot read | Raw audio is **not sanitised**: it would go, unsanitised, only to an approved speech provider through the separate transcription contract, and voice is disabled for Release 1 pending OQ-25 and V-14 ([Integration §4.6](JARVIS_Integration_Architecture.md#46-speech-voice-input)). For an image question (Phase 5), the image is OCR'd first. If the OCR text contains a group D value, only the redacted OCR text is sent, never the image. Otherwise the image may go to a vision route approved for its data class. Residual risk: content the OCR cannot read (for example handwriting) |
 
 **The Model Gateway cannot be bypassed.**
 
-1. **Typed input.** The Model Gateway accepts only `SanitisedContent` parts. These carry the text, the data class and the `sanitiser_version`, and only the sanitiser creates them. Provider SDKs and provider HTTP clients may be imported **only** inside the `model-gateway` module. A dependency-boundary lint rule enforces this in CI.
-2. **Final re-scan.** Immediately before each provider call, the gateway runs the group D detectors again on the fully assembled request: system prompt, history, retrieved chunks and tool results. A hit **blocks the call**, without silently redacting. It raises an S1 alert, because it means a sanitisation path was missed.
+1. **Typed input (text model contract).** The Model Gateway's text contract (`complete()`, `stream()`, `embed()`) accepts only `SanitisedContent` parts. These carry the text, the data class and the `sanitiser_version`, and only the sanitiser creates them. Provider SDKs and provider HTTP clients may be imported **only** inside the `model-gateway` module. A dependency-boundary lint rule enforces this in CI.
+2. **Final re-scan.** Immediately before each text provider call, the gateway runs the group D detectors again on the fully assembled request: system prompt, history, retrieved chunks and tool results. A hit **blocks the call**, without silently redacting. It raises an S1 alert, because it means a sanitisation path was missed.
 3. **Class only goes up.** The effective class is the highest of: the project default, the source's class, rule results and the classifier result. Text inside untrusted content cannot lower it. The route's `max_data_class` is then checked (§2).
 4. **Injection cannot switch it off.** The sanitiser and the final re-scan are deterministic code, not a model. Injected instructions in documents, e-mails or web pages pass through the same detectors as any other text. The classifier gets untrusted text wrapped as data, and its output is limited to a fixed label list.
+5. **Raw audio uses a separate contract (R3-01).** `transcribe()` is a separate speech transcription contract. It accepts `RawAudio` (class Confidential) and is **not** covered by items 1–2, because audio cannot be sanitised. It is served by a separate speech adapter, accepts only providers the PO has approved for Confidential audio (none until OQ-25), and is switched off by the `voice.enabled` flag for Release 1. Its output, the transcript, is untrusted user text: it is returned only to the user's input box and enters the text contract only after the user sends it and §2.1 has sanitised it.
 
 **Channels covered.**
 
 | Channel | Where sanitisation happens |
 |---|---|
 | Chat prompt | Ingress pipeline (§2.1) |
+| Raw voice audio | **Not sanitised** (cannot be). Separate transcription contract; reaches the speech provider before any sanitisation; disabled for Release 1 pending OQ-25 and V-14 |
 | Voice transcript | The transcript only fills the user's input box. When the user sends it, it is chat text and goes through §2.1 |
 | Document text | Ingestion sandbox → sanitiser before chunking (§5) |
 | Retrieved chunks and memory items | Sanitised when stored, with the `sanitiser_version` recorded. When the detector set changes, a re-scan job re-sanitises stored chunks and memory. Until that job finishes, chunks with an older version are checked again at retrieval |
@@ -102,9 +111,9 @@ A statistical recall score cannot prove that Restricted data is *never* sent to 
 
 **Summary of the assurance.**
 
-- **Guaranteed by design and tested every release:** every provider call passes the sanitiser and the final re-scan; group D formats are always redacted; errors and uncertainty fail closed; the class can only go up.
+- **Guaranteed by design and tested every release:** every **text** model call passes the sanitiser and the final re-scan; group D formats are always redacted; errors and uncertainty fail closed; the class can only go up.
 - **Measured, not guaranteed:** detection of group C content and of group D values in unusual forms. The recall target is proposed in OQ-26 and measured in V-04.
-- **Not claimed:** that no Restricted data can ever reach a provider. The residual risk is recorded as R-23.
+- **Not claimed:** that no Restricted data can ever reach a provider, or that raw audio is sanitised before it is transmitted. The residual risks are recorded as R-23 (contextual misses) and R-24 (raw audio).
 
 ## 3. Logical data model
 
@@ -707,7 +716,7 @@ All policies have matching `WITH CHECK` clauses.
 | `budget` | `tenant_id` (+ optional `project_id`) | T | Platform admin | |
 | `audit_event` | `tenant_id` | T and (`can_read_audit` or own pseudonym) | **INSERT only** (T); `UPDATE`/`DELETE` revoked | Hash-chain trigger |
 | `lg.*` (LangGraph checkpoints) | `tenant_id`, `project_id` added through the `thread_id` → `agent_run` mapping | TP + Parent (`agent_run`) | TP + Parent | Technical validation: the checkpointer's own SQL must work under these policies (Phase 1 spike) |
-| `pgboss.*` (job queue) | None (IDs inside the payload) | **No RLS (documented exception).** Protected by role separation, ID-only MAC-signed payloads and worker revalidation ([§8.5](#85-background-jobs-and-the-pg-boss-queue-r2-01)) | `jarvis_queue` (fetch, complete, fail, archive); `jarvis_app` enqueue only | The queue holds **no business data**. Every business read or write a job causes runs in a separate transaction under RLS with a context the worker re-derives |
+| `pgboss.*` (job queue) | None (IDs inside the payload) | **No RLS (documented exception).** Protected by role separation, ID-only MAC-signed payloads and worker revalidation ([§8.5](#85-background-jobs-and-the-pg-boss-queue-r2-01)) | `jarvis_queue` (fetch, complete, fail, archive); `jarvis_app` enqueue only | The queue holds **no business content** (no message text, document text, tool arguments or results). It does hold minimal opaque identifiers (tenant, project, run and record IDs) and operational metadata (job type, state, timings, retry count, error code). Every business read or write a job causes runs in a separate transaction under RLS with a context the worker re-derives |
 | **Global catalogue:** `role`, `agent_definition`, `agent_version`, `tool_definition`, `model_route` | None (deliberately global) | Readable by `jarvis_app` | Only when `app.is_platform_admin = true` (policy) | No tenant data; every change audited |
 
 ### 8.4 Isolation tests (blocking QE gate)
@@ -731,7 +740,7 @@ Other rules:
 
 ### 8.5 Background jobs and the pg-boss queue (R2-01)
 
-**The queue is a documented exception to RLS, not a gap in ADR-014.** The pg-boss tables (`pgboss.job`, its archive, schedule and version tables) are **not** under RLS, and the Round 1 matrix should not have implied otherwise. ADR-014 is unchanged: every table holding business data stays under forced RLS. The queue holds no business data, and the controls below protect it.
+**The queue is a documented exception to RLS, not a gap in ADR-014.** The pg-boss tables (`pgboss.job`, its archive, schedule and version tables) are **not** under RLS, and the Round 1 matrix should not have implied otherwise. ADR-014 is unchanged: every table holding business data stays under forced RLS. The queue holds **no business content**, but it does hold minimal opaque identifiers and operational metadata (R3-06, residual risk R-25). The controls below protect it.
 
 **Why the queue is outside RLS.**
 

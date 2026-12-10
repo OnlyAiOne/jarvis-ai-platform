@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Version | 1.0 – Remediation of the Round 1 and Round 2 independent reviews |
+| Version | 1.1 – adds the Round 3 findings R3-01…R3-10 (§6) and the document change log (§7); 1.0 – Round 1 and Round 2 |
 | Date | 2026-12-10 |
 | Status | **Proposed – not approved.** Prepared for the Product Owner's review and the independent Round 3 review. **Architecture approval has not been granted** |
 | Author | Claude (Solution Architect, architecture documentation owner) |
@@ -75,7 +75,7 @@
 | ADR-007 n8n outside the core | **Unchanged** |
 | ADR-010 Hybrid secrets | **Unchanged** |
 | ADR-013 ap-south-1, RPO 24 h | **Unchanged** |
-| ADR-014 Pooled tenancy with RLS | **Unchanged.** A clarification was added: the job queue is a documented exception that holds no business data (R2-01) |
+| ADR-014 Pooled tenancy with RLS | **Unchanged.** A clarification was added: the job queue is a documented exception that holds no business content, only minimal opaque identifiers and operational metadata (R2-01; wording corrected in Round 3, R3-06) |
 | ADR-015 OpenTofu | **Unchanged** |
 | OQ-01…16 | **Unchanged.** Only the informational cost figure on OQ-15 was updated. Two clarification rows were added to Open Questions §1.1: OQ-08 read-only and Gmail writes (→ OQ-23), and OQ-12 vs OQ-05 for voice (→ OQ-25). Neither changes a decision |
 | OQ-10 7-year audit retention | **Unchanged**; its compatibility with erasure duties remains with the legal review (OQ-20) |
@@ -84,3 +84,41 @@
 Proposals, all **PROPOSED / PENDING PO APPROVAL**: PC-01/OQ-19, ADR-016, ADR-017/OQ-17, ADR-018/OQ-22, OQ-18, OQ-20, OQ-21, and the new OQ-23, OQ-24, OQ-25, OQ-26. Decision briefs: [Open Questions §1.4](JARVIS_Open_Questions_and_Assumptions.md#14-decision-briefs-for-items-pending-po-approval-round-2).
 
 The consistency checks and the diagram inventory are in the [Round 3 review summary](JARVIS_Round3_Architecture_Review_Summary.md).
+
+## 6. Round 3 findings R3-01 to R3-10
+
+Source: independent Round 3 review of commit `302d63f`. Only documentation changed. **No test, evaluation or technical validation was executed**, and no Jira issue was touched.
+
+| ID | Original finding | Change made | Updated document and section | Evidence or rationale | Status | Remaining risk |
+|---|---|---|---|---|---|---|
+| **R3-01** | Voice and text sanitisation boundary blurred: `transcribe()` sat in the same gateway contract that "accepts only sanitised content" | Two contracts: a **text model contract** (`complete`, `stream`, `embed`; sanitised content only, final re-scan) and a separate **speech transcription contract** (`transcribe(RawAudio)`; not sanitised; separate adapter and allowlist; `voice.enabled` off). Stated that raw audio reaches Azure **before** transcript sanitisation; no claim that audio is sanitised | [Data §2.1, §2.2](JARVIS_Data_Architecture.md#22-restricted-data-what-is-guaranteed-and-what-is-measured-r2-02) (scope paragraph, item 5, channels table); [Security §8 control 15, §11.1](JARVIS_Security_Architecture.md#111-voice-input-privacy-r2-03); [Integration §4.6, §7 port row](JARVIS_Integration_Architecture.md#46-speech-voice-input); [Component §3, §5](JARVIS_Component_Architecture.md#3-module-catalogue); [SAD NFR-15](JARVIS_Solution_Architecture_Document.md#4-non-functional-requirements) | Audio cannot be redacted, so the honest design is a separate, disabled path rather than a claimed guarantee | **Addressed** | R-24 if voice is ever enabled; PO decision OQ-25; V-14 |
+| **R3-02** | OQ-05 read as a universal technical guarantee | OQ-05 described as a **policy objective**, decision text unchanged. Guarantee limited to group D formats on text model requests; group C measured; raw audio outside the boundary; fail-closed rules kept | [Data §2.2](JARVIS_Data_Architecture.md#22-restricted-data-what-is-guaranteed-and-what-is-measured-r2-02) (scope paragraph, assurance summary); [SAD NFR-15](JARVIS_Solution_Architecture_Document.md#4-non-functional-requirements); [Open Questions §1.1](JARVIS_Open_Questions_and_Assumptions.md#11-consequences-of-the-decisions) (clarification row) | A statistical detector and an unsanitisable medium cannot support an absolute claim | **Addressed** | R-23 (contextual misses), R-24 (audio) |
+| **R3-03** | Release-floor dataset sizes too small; no paired method for fallback vs primary | Minimum sizes raised: plan validity 50 → 100; unanswerable 30 → 100 per pilot project; task completion 30 → 100 per agent; rubric 30 → 50–100 per agent (recommended). Staged-growth table aligned. Paired bootstrap on the fallback ÷ primary ratio (lower bound ≥ 0.90), with McNemar as a check for pass/fail metrics. **Floor values unchanged**, still pending OQ-26 | [QE §5.5](JARVIS_Quality_Engineering_Strategy.md#55-staged-datasets-evaluation-tiers-and-statistical-confidence-f-10) (staged dataset table), [QE §5.6](JARVIS_Quality_Engineering_Strategy.md#56-development-targets-versus-production-release-floors-r2-07) (table, item 5, dataset-size note), [QE §15](JARVIS_Quality_Engineering_Strategy.md#15-acceptance-criteria-for-the-qe-epic-jarvis-9) | At n = 100 a 95 % result has a lower Wilson bound ≈ 89 % (≈ 84 % at n = 30); paired resampling removes provider-independent case difficulty | **Addressed** | Labelling effort and higher evaluation cost (within the $100 staging cap, full regressions run less often) |
+| **R3-04** | Staging total ($55–185) did not reconcile with the proposed $100 staging AI cap; STT cost shown as if active | Staging AI shown as $20–100 under the cap; **capped total ≈ $55–145**; $185 labelled as an uncapped scenario only. Speech-to-text marked optional, $0 in Release 1, applicable only to a future voice-enabled scenario | [Deployment §8.2, §8.4 (AI table), §8.7](JARVIS_Deployment_Architecture.md#82-staging-weekdays-176-hmonth); [SAD §11](JARVIS_Solution_Architecture_Document.md#11-cost-summary) | $35–45 infra + ≤ $100 AI = $55–145 | **Addressed** | If evaluation demand exceeds $100, regression frequency drops or the PO raises the cap (OQ-18) |
+| **R3-05** | WAF estimate treated as stable | Recorded that AWS WAF pricing may change from 1 February 2027 (as reported by the reviewer; **not independently verified here**). Current figure labelled "not a permanent production cost". V-07 must refresh WAF pricing before production | [Deployment §8.1 edge row, §8.3 WAF row](JARVIS_Deployment_Architecture.md#83-production-24--7); [Open Questions §6.3 V-07](JARVIS_Open_Questions_and_Assumptions.md#63-validation-details) | Prices are dated; the refresh is a production gate | **Addressed** | WAF cost after Feb 2027 unknown until V-07 refresh; PC-01/OQ-19 still pending |
+| **R3-06** | Queue described as holding "no business data" | Reworded everywhere: **no business content**, but minimal opaque identifiers (tenant, project, run, record IDs) and operational metadata (job type, state, timings, retries, error code). Queue isolation design unchanged | [Data §8.3, §8.5](JARVIS_Data_Architecture.md#85-background-jobs-and-the-pg-boss-queue-r2-01); [ADR-014 clarification](JARVIS_Architecture_Decision_Records.md#adr-014--tenancy-model-for-future-commercialisation); §5 of this matrix | Accurate description of what the payload and job rows hold | **Addressed** | R-25 (metadata visible to queue-credential holders) |
+| **R3-07** | Summary could be read as reporting validation | Summary states that only **static documentation checks** were run; no application test, AI evaluation or V-01…V-14 validation was executed; "Passed" in §8 refers to document checks only | [Round 3 summary §1, §8](JARVIS_Round3_Architecture_Review_Summary.md#1-explicit-statement) | Prevents documentation checks being mistaken for evidence | **Addressed** | – |
+| **R3-08** | V-04 did not cover stored and retrieved content or rule changes | V-04 now covers stored memory, retrieved knowledge chunks and documents, a re-scan test after detector or classification-rule changes, and a no-bypass test across every code path, with evidence items listed. QE §6 corpus row aligned | [Open Questions §6.2, §6.3 V-04](JARVIS_Open_Questions_and_Assumptions.md#63-validation-details); [QE §6](JARVIS_Quality_Engineering_Strategy.md#6-prompt-injection-and-ai-security-testing) | Stored content sanitised by an older detector set is a real leak path | **Addressed** (validation not run) | Until V-04 runs, nothing is proven |
+| **R3-09** | Azure Speech status inconsistent across documents | Uniform status: **planned but disabled for Release 1** pending OQ-25 and V-14 | [System Context §4](JARVIS_System_Context.md#4-external-systems); [Integration §4.6, §9](JARVIS_Integration_Architecture.md#46-speech-voice-input); [Security §11.1](JARVIS_Security_Architecture.md#111-voice-input-privacy-r2-03); [Roadmap Phase 5](JARVIS_Implementation_Roadmap.md#phase-5--executive--business-ops-agents-multimodal-input-epics-jarvis-4-jarvis-7); Component §5; SAD §2, FR-21; Data §2.1; Open Questions §1.1 | Interim safe behaviour; OQ-12 text unchanged | **Addressed** | – |
+| **R3-10** | Roadmap §4.2 merge targets wrong for 8 suggestions | S-04 → JARVIS-41 + 45; S-06 → JARVIS-31 + 41; S-09 → JARVIS-28 + 34; S-11 → JARVIS-24 (JARVIS-48 only for operational monitoring); S-21 → JARVIS-20 + 43; S-23 → JARVIS-24 + 45; S-24 → JARVIS-46 + 49; S-26 → JARVIS-44 + 42 | [Roadmap §4.2](JARVIS_Implementation_Roadmap.md#42-gaps-found--suggested-additions-for-chatgpt--jira-governance-to-decide) | Mappings as recommended by the reviewer; still proposals; no Jira issue created, updated, linked or deleted | **Addressed** | PO authorisation of the Jira proposals pending |
+
+**Findings that could not be fully addressed:** none at documentation level. The items that remain open are decisions and validations by nature: OQ-17, OQ-19…OQ-26 (PO), and V-01…V-14 (not executed). The WAF price change date (R3-05) is recorded as reported, not verified.
+
+## 7. Document change log (Round 3 remediation)
+
+| File | Version | Reason (findings) |
+|---|---|---|
+| JARVIS_Data_Architecture.md | 0.5 | Text vs speech contracts, OQ-05 scope, raw-audio channel row (R3-01, R3-02); queue wording (R3-06); voice status (R3-09) |
+| JARVIS_Security_Architecture.md | 0.5 | Control 15 limited to the text contract; §11.1 status and "audio not sanitised" statement (R3-01, R3-02, R3-09) |
+| JARVIS_Integration_Architecture.md | 0.5 | §4.6 status and contract; §7 port row split; §9 dependency status (R3-01, R3-09) |
+| JARVIS_Component_Architecture.md | 0.5 | Module catalogue and voice row: two contracts, disabled status (R3-01, R3-09) |
+| JARVIS_System_Context.md | 0.5 | Azure AI Speech row status (R3-09) |
+| JARVIS_Solution_Architecture_Document.md | 0.5 | NFR-15 policy vs guarantee; FR-21 and §2 voice status; §11 staging costs (R3-01, R3-02, R3-04, R3-09) |
+| JARVIS_Deployment_Architecture.md | 0.5 | Staging capped total; STT optional; WAF price-change note (R3-04, R3-05) |
+| JARVIS_Quality_Engineering_Strategy.md | 0.5 | Dataset sizes, paired method, V-04 channel coverage (R3-03, R3-08) |
+| JARVIS_Open_Questions_and_Assumptions.md | 0.5 | OQ-05 and OQ-12 clarification rows; V-04 scope; V-07 WAF refresh; R-24 mitigation (R3-02, R3-05, R3-08, R3-09) |
+| JARVIS_Implementation_Roadmap.md | 0.5 | Phase 5 voice status; §4.2 merge targets (R3-09, R3-10) |
+| JARVIS_Architecture_Decision_Records.md | 0.5 | Wording of the ADR-014 queue clarification only; decision unchanged (R3-06) |
+| JARVIS_Round3_Architecture_Review_Summary.md | 1.1 | Static documentation checks vs technical validation (R3-07) |
+| JARVIS_Architecture_Remediation_Traceability_R3.md | 1.1 | This section and §7; queue wording in §5 (R3-06) |
+

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.4 – Round 2 review remediation (R2-03, R2-04, R2-09); Round 1: F-08, F-13, F-14 |
+| Version | 0.5 – Round 3 review remediation (R3-01, R3-09); 0.4 – Round 2 review remediation (R2-03, R2-04, R2-09); Round 1: F-08, F-13, F-14 |
 | Status | Proposed – not approved |
 | Jira | JARVIS-16, JARVIS-32, JARVIS-33, JARVIS-34 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
@@ -258,9 +258,9 @@ Numbers in reports are computed by code (SQL/sandboxed analytics), never by the 
 
 ### 4.6 Speech (voice input)
 
-Speech-to-text runs behind the Model Gateway `transcribe()` port. **Decision (PO, OQ-12): Azure AI Speech** (the PO's existing account), English and Tamil, **voice input only**. Answers are shown as text, and spoken replies (TTS) are out of scope for Release 1. Because of the port, a self-hosted `whisper.cpp` (MIT) can be added later for privacy. The Azure key is stored in SSM like the other provider keys.
+**Status: **planned but disabled for Release 1** (feature flag off) pending the PO decision OQ-25 and validation V-14.** Speech-to-text runs behind the separate **speech transcription contract** `transcribe()`, which is not part of the text model contract and is not covered by text sanitisation (Data §2.2, item 5). **Decision (PO, OQ-12): Azure AI Speech** (the PO's existing account), English and Tamil, **voice input only**. Answers are shown as text, and spoken replies (TTS) are out of scope for Release 1. Because of the port, a self-hosted `whisper.cpp` (MIT) can be added later for privacy. The Azure key is stored in SSM like the other provider keys.
 
-**Audio processing and transcript processing are separate (R2-03).** Security controls are in [Security §11.1](JARVIS_Security_Architecture.md#111-voice-input-privacy-r2-03). Voice stays disabled until the PO decides OQ-25 (Confidential audio to Azure).
+**Audio processing and transcript processing are separate (R2-03).** Security controls are in [Security §11.1](JARVIS_Security_Architecture.md#111-voice-input-privacy-r2-03). Raw audio reaches Azure **before** any transcript sanitisation. Voice stays disabled for Release 1 until the PO decides OQ-25 (Confidential audio to Azure) and V-14 has passed.
 
 ```mermaid
 sequenceDiagram
@@ -333,7 +333,7 @@ flowchart LR
 
 | Aspect | Design |
 |---|---|
-| Port | `ModelGateway.complete / stream / embed / transcribe` with a provider-neutral message format (role, content parts, tools, structured-output schema) |
+| Port | Two contracts. **Text model contract:** `ModelGateway.complete / stream / embed` with a provider-neutral message format (role, content parts, tools, structured-output schema); accepts only `SanitisedContent`. **Speech transcription contract:** `transcribe(RawAudio)`; raw audio, not sanitised, separate adapter and provider allowlist; disabled for Release 1 (OQ-25, V-14) |
 | Adapters | Vercel AI SDK (Apache-2.0) providers for Anthropic, OpenAI, Bedrock and Ollama. A provider-native SDK adapter (e.g. `@anthropic-ai/sdk`) is used where we need provider-specific features (prompt caching, server tools, citations). Capabilities and their fallbacks: §7.1 |
 | Routing | `model_route.chain` = ordered list of `{provider, model, maxDataClass, timeout}` plus the route's **required capabilities**; fallback on outage/refusal only to models that meet them; per-route budgets |
 | Caching | Provider prompt caching for stable prefixes; JARVIS response cache only for deterministic, non-personal calls (e.g. classification of identical text) |
@@ -405,7 +405,7 @@ Providers are **not fully interchangeable**. The Model Gateway separates a **por
 | Google Workspace | Phase 5 | OAuth app configuration decided (OQ-24) and validated (V-12); `oauth_credential` table and credential broker (§4.3.1); write scopes only if OQ-23 is approved |
 | Seller Central | Phase 5 | SP-API developer registration |
 | Cow Bank app DB | Phase 5 | Read-only DB user + reporting views on the Cow Bank app; network path |
-| Azure Speech | Phase 5 | Azure key in SSM; terms review and V-14 done; PO decision OQ-25 (Confidential audio to Azure) |
+| Azure Speech | Phase 5 – **planned, disabled for Release 1** | Azure key in SSM; terms review and V-14 done; PO decision OQ-25 (Confidential audio to Azure). Until both, the `voice.enabled` flag stays off |
 | MCP | Phase 4 | Tool Gateway + registry (JARVIS-34) |
 | n8n | Not in R1; revisit Phase 5 (OQ-09) | Signed webhooks; internal automations only |
 | Web search | Phase 3 | Anthropic built-in web search tool enabled for the API key (OQ-13) |

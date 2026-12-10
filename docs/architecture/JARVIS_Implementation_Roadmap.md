@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.4 – Round 2 review remediation (R2-04, R2-07, R2-08); Round 1: F-11, gap 9 |
+| Version | 0.5 – Round 3 review remediation (R3-09, R3-10); 0.4 – Round 2 review remediation (R2-04, R2-07, R2-08); Round 1: F-11, gap 9 |
 | Status | Proposed – not approved. PO answered OQ-01…16 on 2026-12-09; questions OQ-17…26 are open (PENDING PO APPROVAL); development starts only after formal architecture approval |
 | Jira | Project `JARVIS`: Epics JARVIS-1…10, Stories JARVIS-11…49 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
@@ -135,13 +135,13 @@ Durations are for one developer with AI assistance and will be re-estimated by J
 | Item | Content |
 |---|---|
 | Objectives | Daily value for the PO: briefings, tasks, follow-ups, business reports |
-| Features | Executive agent (briefing graph, tasks/follow-ups, decision memos, scheduled 07:00 briefing); Google Workspace connector (calendar, mail, Sheets/Drive **read-only**; drafts kept inside JARVIS; creating Gmail drafts or sending only if the PO approves OQ-23); Business Ops agent (Cow Bank/OnlyAI reports from Sheets, Seller Central and the Cow Bank app DB reporting views, all read-only; marketing drafts); sandboxed analytics; voice input via Azure Speech (English + Tamil) **after OQ-25 and V-14**, with opt-in consent (Security §11.1); image input; notifications |
+| Features | Executive agent (briefing graph, tasks/follow-ups, decision memos, scheduled 07:00 briefing); Google Workspace connector (calendar, mail, Sheets/Drive **read-only**; drafts kept inside JARVIS; creating Gmail drafts or sending only if the PO approves OQ-23); Business Ops agent (Cow Bank/OnlyAI reports from Sheets, Seller Central and the Cow Bank app DB reporting views, all read-only; marketing drafts); sandboxed analytics; voice input via Azure Speech (English + Tamil): **planned, disabled for Release 1** pending OQ-25 and V-14 (feature flag off), with opt-in consent (Security §11.1); image input; notifications |
 | Jira stories | JARVIS-25 (Executive); JARVIS-27 (Business Ops); JARVIS-36 (document, image, voice inputs) |
 | Dependencies | Phases 3 + 4; read access to Google Sheets/Drive, Gmail/Calendar, Seller Central and the Cow Bank app DB (OQ-08 decided); Google OAuth credential lifecycle (Integration §4.3.1, OQ-22); Google OAuth app configuration (OQ-24, V-12); Gmail write scope decision (OQ-23); Azure Speech key (OQ-12 decided) and Confidential-audio decision (OQ-25, V-14); n8n revisited here (OQ-09) |
 | Architecture prerequisites | Data classification for financial data; Google OAuth consent setup |
 | Development activities | Scheduled jobs; briefing templates; report generators; Tamil/English handling |
 | Testing activities | Fixture-based briefing accuracy tests; financial-report numeric accuracy (exact match vs fixtures); voice transcription WER sample |
-| Deliverables | Morning briefing delivered daily; OnlyAI and Cow Bank weekly reports; voice questions |
+| Deliverables | Morning briefing delivered daily; OnlyAI and Cow Bank weekly reports; voice questions **only if** OQ-25 is approved and V-14 has passed |
 | Exit criteria | Briefing contains all fixture items (recall ≥ 95 %); report numbers 100 % match source; no send/post without approval; no Google write scope granted unless OQ-23 is approved; V-12 test plan passed; voice privacy tests pass (QE §6) |
 | Risks | Unclear business data sources; Gmail restricted-scope verification; finance numbers hallucinated → compute numbers in code, not LLM |
 
@@ -209,15 +209,15 @@ The last column records the **Jira governance recommendation from the independen
 | S-01 | Implement provider-independent Model Gateway (routes, fallback, budgets, metering) | Story | JARVIS-3 | Core architectural component with no explicit story | **New Story** |
 | S-02 | Implement usage metering, budgets and cost dashboard | Story | JARVIS-10 or JARVIS-8 | JARVIS-49 covers prod cost controls, but app-level LLM budgets are needed from Phase 2 | Merge (suggested: JARVIS-49; metering part with S-01) |
 | S-03 | Agent registry & versioned prompt management with eval-gated activation | Story | JARVIS-3 / JARVIS-9 | Needed for safe prompt changes | **New Story** |
-| S-04 | Threat model (STRIDE + OWASP LLM) workshop and report | Task | JARVIS-8 | Security by design; precondition for pentest scope | Merge (suggested: JARVIS-45) |
+| S-04 | Threat model (STRIDE + OWASP LLM) workshop and report | Task | JARVIS-8 | Security by design; precondition for pentest scope | Merge into **JARVIS-41 and JARVIS-45** (Round 3) |
 | S-05 | Data classification policy & Anthropic/OpenAI API terms review (no training, retention) — **Phase 1**; Round 2: also Azure AI Speech terms (OQ-25) | Task | JARVIS-8 | PO approved sending up to Confidential data after this review (OQ-05) | **New Task** |
-| S-06 | Data retention, erasure and DPDP compliance jobs | Story | JARVIS-5 / JARVIS-8 | Right-to-erasure and retention not in backlog | Merge (suggested: JARVIS-41) |
+| S-06 | Data retention, erasure and DPDP compliance jobs | Story | JARVIS-5 / JARVIS-8 | Right-to-erasure and retention not in backlog | Merge into **JARVIS-31 and JARVIS-41** (Round 3) |
 | S-07 | Google Workspace connector (calendar, mail, Sheets/Drive **read-only**; JARVIS-internal drafts; Gmail writes only if OQ-23 is approved) | Story | JARVIS-6 | Executive agent depends on it; not in backlog | **New Story** |
 | S-08 | Amazon Seller Central read-only connector (SP-API reports) | Story | JARVIS-6 | Business Ops agent depends on it (OQ-08) | **New Story** |
 | S-19 | Cow Bank app DB read-only connector (read-only user + reporting views) | Story | JARVIS-6 | Confirmed source (OQ-08); needs work on the Cow Bank app side too | **New Story** |
-| S-09 | Web search/fetch tool with SSRF protection | Story | JARVIS-6 | Research agent dependency | Merge (suggested: JARVIS-34 or JARVIS-28) |
+| S-09 | Web search/fetch tool with SSRF protection | Story | JARVIS-6 | Research agent dependency | Merge into **JARVIS-28 and JARVIS-34** (Round 3) |
 | S-10 | Golden datasets creation (routing, per-agent, RAG, red-team, redaction corpora) | Task(s) | JARVIS-9 | Evals need curated data; sizeable effort | Merge (suggested: JARVIS-44) |
-| S-11 | Run Inspector / LLM trace viewer | Story | JARVIS-3 / JARVIS-10 | Observability decision ADR-011 | Merge (suggested: JARVIS-48) |
+| S-11 | Run Inspector / LLM trace viewer | Story | JARVIS-3 / JARVIS-10 | Observability decision ADR-011 | Merge into **JARVIS-24**; JARVIS-48 only for operational monitoring (Round 3) |
 | S-12 | Scheduled jobs & notifications (briefing at 07:00, approval notifications) | Story | JARVIS-2 / JARVIS-7 | Needed by Executive agent and approvals | Merge (suggested: JARVIS-25 and JARVIS-37) |
 | S-13 | Kill switches (disable agent/tool/all writes) | Story | JARVIS-8 | Operational safety control | Merge (suggested: JARVIS-40) |
 | S-14 | Restore drill and DR game-day | Task | JARVIS-10 | Evidence for NFR-08 | Merge (suggested: JARVIS-48) |
@@ -226,14 +226,14 @@ The last column records the **Jira governance recommendation from the independen
 | S-17 | Accessibility (WCAG 2.2 AA) checks | Task | JARVIS-7 / JARVIS-9 | NFR-14 | Merge (suggested: JARVIS-43) |
 | S-18 | Monthly FinOps review (recurring) | Task | JARVIS-10 | Cost control habit | Merge (suggested: JARVIS-49) |
 | S-20 | Ingestion sandbox (`jarvis-ingest`) with resource limits | Story | JARVIS-5 / JARVIS-8 | Round 1 review F-12 | Merge (suggested: JARVIS-30) |
-| S-21 | RLS policies, DB roles, queue isolation and catalog tests | Story | JARVIS-2 / JARVIS-8 | Round 1 F-02; Round 2 R2-01 | Merge (suggested: JARVIS-20) |
+| S-21 | RLS policies, DB roles, queue isolation and catalog tests | Story | JARVIS-2 / JARVIS-8 | Round 1 F-02; Round 2 R2-01 | Merge into **JARVIS-20 and JARVIS-43** (Round 3) |
 | S-22 | Audit tamper protection: security account, KMS-signed checkpoints | Story | JARVIS-8 | Round 1 review gap 2 | Merge (suggested: JARVIS-41) |
-| S-23 | LangGraph.js durability spike and crash/restart test harness | Task | JARVIS-3 / JARVIS-9 | Round 1 review F-07 (V-01) | Merge (suggested: JARVIS-22) |
-| S-24 | Origin protection (CloudFront VPC origin) and WAF configuration | Story | JARVIS-10 / JARVIS-8 | Round 1 review F-04 | Merge (suggested: JARVIS-46) |
+| S-23 | LangGraph.js durability spike and crash/restart test harness | Task | JARVIS-3 / JARVIS-9 | Round 1 review F-07 (V-01) | Merge into **JARVIS-24 and JARVIS-45** (Round 3) |
+| S-24 | Origin protection (CloudFront VPC origin) and WAF configuration | Story | JARVIS-10 / JARVIS-8 | Round 1 review F-04 | Merge into **JARVIS-46 and JARVIS-49** (Round 3) |
 | S-25 | Google OAuth credential lifecycle and app configuration (connect, refresh, revoke, audit, OQ-24) | Story | JARVIS-6 | Round 1 F-14; Round 2 R2-09 | Merge into S-07 |
-| S-26 | Provider conformance test suite and capability matrix | Task | JARVIS-3 / JARVIS-9 | Round 1 review F-13 | Merge (suggested: JARVIS-44) |
+| S-26 | Provider conformance test suite and capability matrix | Task | JARVIS-3 / JARVIS-9 | Round 1 review F-13 | Merge into **JARVIS-44 and JARVIS-42** (Round 3) |
 
-**Round 2 adds no new suggestions**, to avoid duplicates. Its work folds into items already listed: queue isolation into S-21; sanitisation non-bypass and the redaction corpora into JARVIS-41 and S-10; voice consent and privacy into JARVIS-36; Google scope and app configuration into S-07/S-25; release floors into JARVIS-44; validations into the story of the phase in which each runs (Open Questions §6).
+**Round 3 corrected the merge targets** of S-04, S-06, S-09, S-11, S-21, S-23, S-24 and S-26 to the mappings recommended by the independent review (R3-10). No new suggestion and no Jira change. **Round 2 adds no new suggestions**, to avoid duplicates. Its work folds into items already listed: queue isolation into S-21; sanitisation non-bypass and the redaction corpora into JARVIS-41 and S-10; voice consent and privacy into JARVIS-36; Google scope and app configuration into S-07/S-25; release floors into JARVIS-44; validations into the story of the phase in which each runs (Open Questions §6).
 
 ### 4.3 Dependency notes for Jira
 

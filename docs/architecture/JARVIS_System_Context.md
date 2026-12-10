@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.4 – Round 2 review remediation (R2-04, R2-10; queue role in TB-3 → TB-5); Round 1: F-04 trust boundary |
+| Version | 0.5 – Round 3 review remediation (R3-09); 0.4 – Round 2 review remediation (R2-04, R2-10; queue role in TB-3 → TB-5); Round 1: F-04 trust boundary |
 | Status | Proposed – not approved |
 | Jira | JARVIS-12 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
@@ -103,7 +103,7 @@ flowchart TB
 | Google Workspace | Out | Calendar events, emails (read), Sheets | OAuth 2.0, minimal scopes | Confidential | High for Executive |
 | Amazon Seller Central | Out | Sales/inventory reports | SP-API (LWA OAuth) | Confidential | Medium |
 | Cow Bank app database | Out (read) | Reporting views (cows, sponsors, finances) | Read-only DB user | Confidential | Medium |
-| Azure AI Speech | Out | Voice audio → text | API key (SSM) | Confidential (spoken content) | Low |
+| Azure AI Speech | Out | Voice audio → text. **Planned; disabled for Release 1** pending OQ-25 and V-14. Raw audio is not sanitised | API key (SSM) | Confidential (spoken content) | Low |
 | n8n | Out/In | Workflow triggers & results | HMAC-signed webhooks | Internal | Low |
 | Web search/fetch | Out | Queries, URLs | API key | Public (queries must not contain Restricted data) | Medium |
 | Cognito | In/Out | Identity tokens | OIDC | – | Critical |

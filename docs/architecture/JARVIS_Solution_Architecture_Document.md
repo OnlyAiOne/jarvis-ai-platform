@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document | JARVIS_Solution_Architecture_Document.md |
-| Version | 0.4 – Round 2 review remediation (R2-01…R2-11); Round 1: F-01…F-14 |
+| Version | 0.5 – Round 3 review remediation (R3-01, R3-02, R3-04, R3-09); 0.4 – Round 2 review remediation (R2-01…R2-11); Round 1: F-01…F-14 |
 | Date | 2026-12-10 |
 | Status | **Proposed – not approved.** OQ-01…16 answered and 6 ADRs approved by the PO; Round 1 and Round 2 findings remediated (see the [Round 3 traceability matrix](JARVIS_Architecture_Remediation_Traceability_R3.md)); questions OQ-17…26 open (PENDING PO APPROVAL); awaiting the independent Round 3 review and formal approval. **Not approved** |
 | Author | Claude (Chief Solution Architect) |
@@ -51,7 +51,7 @@ On 2026-12-09 the Product Owner answered all 16 open questions and approved ADR-
 - Native mobile apps (the web app is responsive).
 - Autonomous execution of financial transactions, payments or trades. **These are prohibited by design.**
 - Self-hosted GPU inference in production.
-- Real-time voice conversation (Release 1 offers voice **input** via speech-to-text only; see open question OQ-12).
+- Real-time voice conversation (OQ-12 chose voice **input** via speech-to-text only; it is planned but disabled for Release 1 pending OQ-25 and V-14).
 
 ---
 
@@ -81,7 +81,7 @@ IDs are referenced by the QE strategy and the roadmap.
 | FR-18 | Any write to an external system is classified by risk. Higher-risk actions need explicit approval | Policy/Approval | JARVIS-40, 37 |
 | FR-19 | Every agent run, model call, tool call and approval is audited and viewable | Audit | JARVIS-41 |
 | FR-20 | Admin can register connectors, agents, model routes and budgets | Admin | JARVIS-34 |
-| FR-21 | Voice input (speech-to-text) and image input | UX | JARVIS-36 |
+| FR-21 | Voice input (speech-to-text; planned, disabled for Release 1 pending OQ-25 and V-14) and image input | UX | JARVIS-36 |
 | FR-22 | Scheduled jobs (e.g. 07:00 briefing) run in the background and notify the user | Worker | JARVIS-25 |
 | FR-23 | Usage and cost dashboard per project, agent and model | Cost | JARVIS-49 |
 
@@ -103,7 +103,7 @@ IDs are referenced by the QE strategy and the roadmap.
 | NFR-12 | Observability | Every request has a trace ID that links UI → API → agent steps → model/tool calls | Trace sampling |
 | NFR-13 | AI quality | **Development targets:** routing accuracy ≥ 95 %, RAG faithfulness ≥ 0.90, citation precision ≥ 0.95 on golden sets. **Go-live and every production release:** the PO-approved release floors, checked on the lower 95 % confidence bound with repeated runs (proposed floors pending OQ-26, [QE §5.6](JARVIS_Quality_Engineering_Strategy.md#56-development-targets-versus-production-release-floors-r2-07)) | Eval pipeline |
 | NFR-14 | Accessibility | WCAG 2.2 AA for the web UI | axe-core in Playwright |
-| NFR-15 | Privacy | Restricted data is redacted **before** storage and before any model call (OQ-05). **Guaranteed by design** for the deterministic formats (group D): 100 % on the test corpus in every channel, a final re-scan in the Model Gateway, fail-closed on errors and uncertainty. **Measured, not guaranteed** for contextual content (group C), with a recall target pending OQ-26. Voice audio is the documented exception: it reaches the approved speech provider unsanitised, with consent (OQ-25) | Deterministic-corpus gate, contextual recall, bypass tests ([Data §2.2](JARVIS_Data_Architecture.md#22-restricted-data-what-is-guaranteed-and-what-is-measured-r2-02)) |
+| NFR-15 | Privacy | **Policy objective (OQ-05):** Restricted data is redacted before storage and before any text model call. **Technically guaranteed** only for the deterministic formats (group D) on text model requests: 100 % on the test corpus in every channel, a final re-scan in the Model Gateway, fail-closed on errors and uncertainty. **Measured, not guaranteed** for contextual content (group C), with a recall target pending OQ-26 (residual risk R-23). **Raw voice audio is outside the text boundary:** it would reach the speech provider unsanitised, so voice is disabled for Release 1 pending OQ-25 and V-14 (R-24) | Deterministic-corpus gate, contextual recall, bypass tests ([Data §2.2](JARVIS_Data_Architecture.md#22-restricted-data-what-is-guaranteed-and-what-is-measured-r2-02)) |
 
 ---
 
@@ -312,7 +312,7 @@ ADR-003, 007, 010, 013, 014 and 015 were **approved by the PO on 2026-12-09** (s
 | Environment | Infrastructure (indicative) | LLM usage (indicative) |
 |---|---|---|
 | Development | $5–10 / month (mostly local Docker; Ollama for free local models) | $10–30 (hard cap) |
-| Staging | $35–45 / month (runs ~8 h/day on weekdays) | $20–140 (eval runs, growing with datasets; proposed cap $100, OQ-18) |
+| Staging | $35–45 / month (runs ~8 h/day on weekdays) | $20–100 under the proposed $100 cap (OQ-18); capped total ≈ $55–145. Uncapped evaluation demand at full dataset size would be $80–140 (total up to ≈ $185) |
 | Production (MVP, ≤ 10 users) | **Lean restricted pilot ≈ $116–148 / month** (PO decision OQ-15; ≈ $125–159 if WAF is added, OQ-19); full configuration ≈ $189–235 later, within NFR-09 | ≈ $122 at 100 requests/day; **$150/month hard cap** (OQ-14) covers ≈ 120–125 requests/day; 300/day would cost ≈ $360 (OQ-18) |
 
 The main AWS lines use **Mumbai list prices from the AWS price list published 2026-11-25**, and model prices come from Anthropic's pricing page (read 2026-12-10). The remaining lines are checked in validation V-07 before AWS resources are created. Figures exclude taxes. Model prices come from the providers' published per-token rates. AWS infrastructure and AI usage have **separate budgets**. See [Deployment §8](JARVIS_Deployment_Architecture.md#8-aws-and-ai-monthly-cost-model-f-05-f-06) for line items, the AI call-mix model, budget enforcement, assumptions and the comparison with self-hosted models.

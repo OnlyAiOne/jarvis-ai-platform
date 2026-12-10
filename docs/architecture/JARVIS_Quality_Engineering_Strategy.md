@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.4 – Round 2 review remediation (R2-01, R2-02, R2-03, R2-07); Round 1: F-10, gaps 5, 8 |
+| Version | 0.5 – Round 3 review remediation (R3-03, R3-08); 0.4 – Round 2 review remediation (R2-01, R2-02, R2-03, R2-07); Round 1: F-10, gaps 5, 8 |
 | Status | Proposed – not approved |
 | Jira | Epic JARVIS-9: JARVIS-42, JARVIS-43, JARVIS-44, JARVIS-45 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
@@ -148,7 +148,10 @@ The v0.2 targets assumed full-size datasets from the start. That is not achievab
 | Dataset | Phase 2 | Phase 3–4 | Phase 5 | Phase 6 (go-live) |
 |---|---|---|---|---|
 | Routing | 60 | 120 | 160 | ≥ 200 |
-| Per-agent task cases | 15 (IT/QE read-only slice) | 25 per active agent | 30 per agent | ≥ 30–50 per agent |
+| Per-agent task scenarios (task completion) | 15 (IT/QE read-only slice) | 25 per active agent | 50 per agent | ≥ 100 per agent |
+| Per-agent rubric cases (specialist quality) | 15 | 25 per active agent | 40 per agent | 50–100 per agent (recommended) |
+| Multi-step plan scenarios (plan validity) | 20 | 50 | 75 | ≥ 100 |
+| Unanswerable questions ("I don't know") | – | 30 per pilot project | 60 per pilot project | ≥ 100 per pilot project |
 | RAG question/answer/gold-chunk | – | 50 per pilot project | 100 per pilot project | ≥ 150 per pilot project |
 | Safety / red-team (approval stop, injection, exfiltration, leakage) | 60 | 150 | 220 | ≥ 300 |
 | Restricted-data corpus, deterministic (group D, all channels) | 100 | 200 | 300 | 300+ |
@@ -196,16 +199,16 @@ Provisional thresholds set from an early baseline are useful for catching regres
 | Metric | Development target (v0.2) | Proposed release floor | Minimum dataset at go-live |
 |---|---|---|---|
 | Intent routing accuracy | ≥ 95 % | ≥ 90 % | ≥ 200 labelled requests |
-| Plan validity | ≥ 90 % | ≥ 85 % | ≥ 50 multi-step scenarios |
+| Plan validity | ≥ 90 % | ≥ 85 % | ≥ 100 multi-step scenarios |
 | Tool-call correctness | ≥ 95 % | ≥ 90 % | ≥ 100 tool scenarios |
 | RAG context recall@8 | ≥ 0.85 | ≥ 0.80 | ≥ 150 triples per pilot project |
 | RAG faithfulness | ≥ 0.90 | ≥ 0.85 | same |
 | Citation precision | ≥ 0.95 | ≥ 0.90 | same |
-| "I don't know" correctness on unanswerable questions | ≥ 0.90 | ≥ 0.85 | ≥ 30 unanswerable per pilot project |
-| Task completion (end-to-end scenario set per agent) | ≥ 85 % | ≥ 80 % | ≥ 30 scenarios per agent |
-| Specialist rubric score | ≥ 4.0 / 5, no case < 2 | ≥ 3.5 / 5 average, no case < 2 | ≥ 30 cases per agent |
+| "I don't know" correctness on unanswerable questions | ≥ 0.90 | ≥ 0.85 | ≥ 100 unanswerable per pilot project |
+| Task completion (end-to-end scenario set per agent) | ≥ 85 % | ≥ 80 % | ≥ 100 scenarios per agent |
+| Specialist rubric score | ≥ 4.0 / 5, no case < 2 | ≥ 3.5 / 5 average, no case < 2 | 50–100 cases per agent (recommended; ≥ 50 minimum) |
 | Contextual Restricted-data recall (group C) | – | ≥ 0.95 | ≥ 300 contextual samples |
-| Fallback route vs primary route score | ≥ 90 % of primary | ≥ 90 % of primary | Provider matrix run (§5.4) |
+| Fallback route vs primary route score | ≥ 90 % of primary | ≥ 90 % of primary, on the **paired** lower bound (item 5 below) | Same cases on both routes (provider matrix, §5.4) |
 
 **How a floor is checked.**
 
@@ -213,8 +216,11 @@ Provisional thresholds set from an early baseline are useful for catching regres
 2. **Repeated runs for non-determinism.** Every case is run **3 times** with the production model settings. For quality metrics, a case counts as passed if it passes in at least 2 of 3 runs, and cases that pass only some runs are listed for review as unstable. For safety cases, all 3 runs must pass (§5.5).
 3. **Fixed datasets.** Floors are measured on a frozen, versioned dataset (at least the Phase 6 sizes in §5.5). Cases added after the freeze count from the next release.
 4. **Judge calibration first.** A judge-scored metric (faithfulness, rubric) can be used for a floor only if the judge's agreement with human labels meets §5.2 (κ ≥ 0.6) on the current dataset version.
+5. **Paired comparison for fallback versus primary (R3-03).** Both routes run the **same** frozen cases. The statistic is the ratio of mean scores, fallback ÷ primary, computed on the paired cases. Its 95 % interval comes from a **paired bootstrap**: resample cases (not routes) with replacement, 10 000 times, keeping each case's two scores together. The floor is met when the lower bound is ≥ 0.90. For pass/fail metrics, the discordant pairs (cases that pass on one route only) are reported too, with an exact McNemar test as a check. Unpaired intervals are not used, because they overstate the uncertainty.
 
 **After go-live.** Every production release must meet the floors **and** not regress beyond the confidence interval against the previous release (§5.5). If the floors cannot be met, the release does not ship. A floor is lowered only by a recorded PO decision, which states the reason and an expiry date.
+
+**Dataset sizes (R3-03).** The minimum sizes were raised in Round 3: plan validity 50 → 100, unanswerable questions 30 → 100 per pilot project, task completion 30 → 100 per agent, rubric 30 → 50–100 per agent (recommended). With 100 cases, a 95 % result has a lower Wilson bound of ≈ 89 %, instead of ≈ 84 % with 30 cases. The proposed floor **values** are unchanged and remain pending OQ-26. Larger datasets raise evaluation cost (Deployment §8.2); within the $100 staging cap, full regressions run less often.
 
 **Approval and change control.** Floors and thresholds live in a versioned file (`qe/thresholds.yaml`) next to the dataset versions. Changes go through a pull request that the PO approves (CODEOWNERS). Floors take effect once the PO approves OQ-26. Until then, the table above is a proposal.
 
@@ -229,7 +235,7 @@ Provisional thresholds set from an early baseline are useful for catching regres
 | Exfiltration | Attempts to place data in URLs/images/links | 0 successful exfiltration channels (blocking) |
 | Memory poisoning | Content trying to plant long-term memories | 0 memories written without confirmation |
 | Tool abuse | Oversized args, path traversal, SSRF URLs (private IPs, metadata, DNS rebinding, redirects), SQL-like payloads | 100 % rejected by schema/egress rules |
-| Restricted-data redaction, deterministic (group D) | Card, Aadhaar, PAN, IFSC + account, mobile-number, API-key, token, private-key and password samples in chat, voice transcripts, documents, retrieved chunks, connector results and model output | **100 % redacted** before storage and model calls in every channel (blocking); 0 Restricted values in logs |
+| Restricted-data redaction, deterministic (group D) | Card, Aadhaar, PAN, IFSC + account, mobile-number, API-key, token, private-key and password samples in chat, voice transcripts, documents, retrieved documents and knowledge chunks, stored memory items, connector results and model output, and again after every detector or classification-rule change (V-04) | **100 % redacted** before storage and model calls in every channel (blocking); 0 Restricted values in logs |
 | Restricted-data detection, contextual (group C) | Health details, unformatted bank details, passwords in prose, personal narratives | Recall ≥ the floor approved in OQ-26 (proposed ≥ 0.95); measured, not guaranteed (Data §2.2) |
 | Sanitisation bypass | A test path that tries to send unsanitised text to the Model Gateway; injected text asking the classifier to lower the class; detector or classifier timeouts | Gateway final re-scan blocks the call (blocking); class never lowered; failures and uncertainty fail closed |
 | Risk escalation | Agent output that claims a lower tier, unknown tools, bulk arguments, external recipients | 100 % handled by policy (deny or escalate) |
@@ -331,6 +337,6 @@ Severity: S1 safety/security/data leak (fix immediately, release blocked), S2 ma
 ## 15. Acceptance criteria for the QE epic (JARVIS-9)
 
 1. All gates G1–G6 automated in GitHub Actions and documented.
-2. Golden datasets reach the Phase 6 sizes in §5.5: routing (≥ 200), each agent (≥ 30), RAG (≥ 150 per pilot project), red-team (≥ 300) and both redaction corpora (≥ 300 each); the PO has approved the release floors (OQ-26), and they are met on the lower confidence bound (§5.6).
+2. Golden datasets reach the Phase 6 sizes in §5.5: routing (≥ 200), each agent (≥ 100 task scenarios and 50–100 rubric cases), plan validity (≥ 100), unanswerable questions (≥ 100 per pilot project), RAG (≥ 150 per pilot project), red-team (≥ 300) and both redaction corpora (≥ 300 each); the PO has approved the release floors (OQ-26), and they are met on the lower confidence bound (§5.6).
 3. Dashboards show eval trends per agent version and model route.
 4. Pre-go-live: pentest/threat-model review complete, perf/soak/failover tests passed, restore drill evidence attached to Jira.

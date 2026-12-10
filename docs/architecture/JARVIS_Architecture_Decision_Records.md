@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.4 – Round 2 review remediation |
+| Version | 0.5 – Round 3 review remediation (R3-06 wording of the ADR-014 clarification); 0.4 – Round 2 review remediation |
 | Jira | JARVIS-17 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
 
@@ -299,7 +299,7 @@ Note: LLM API calls to Anthropic/OpenAI may be processed outside India regardles
 
 **Implementation conditions (added after the Round 1 review, F-02; the decision itself is unchanged).** `tenant_id` (and `project_id` where relevant) on every tenant-owned table including child tables, with composite foreign keys; `ENABLE` and `FORCE ROW LEVEL SECURITY` with policies per table; an application role that is neither owner nor `BYPASSRLS`; transaction-scoped context that fails closed; documented global tables; isolation and catalog tests as a blocking gate. Details: [Data §8](JARVIS_Data_Architecture.md#8-access-control-in-the-data-tier-f-02).
 
-**Clarification (Round 2, R2-01; the decision is unchanged).** RLS covers every table holding business data. The pg-boss job queue is the one documented exception: it holds no business data, and every business access a job causes runs under RLS with a context the worker re-derives ([Data §8.5](JARVIS_Data_Architecture.md#85-background-jobs-and-the-pg-boss-queue-r2-01)).
+**Clarification (Round 2, R2-01; the decision is unchanged).** RLS covers every table holding business data. The pg-boss job queue is the one documented exception: it holds no business content, only minimal opaque identifiers and operational metadata (wording corrected in Round 3, R3-06), and every business access a job causes runs under RLS with a context the worker re-derives ([Data §8.5](JARVIS_Data_Architecture.md#85-background-jobs-and-the-pg-boss-queue-r2-01)).
 
 **Status:** Approved by Product Owner on 2026-12-09 (via OQ-01), subject to independent ChatGPT review.
 

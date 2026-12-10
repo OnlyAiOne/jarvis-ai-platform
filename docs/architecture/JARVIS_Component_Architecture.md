@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.4 – Round 2 review remediation (R2-01: queue role and job payload rules); Round 1: F-01, F-07 |
+| Version | 0.5 – Round 3 review remediation (R3-01); 0.4 – Round 2 review remediation (R2-01: queue role and job payload rules); Round 1: F-01, F-07 |
 | Status | Proposed – not approved |
 | Jira | JARVIS-13 (also JARVIS-18…24) |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
@@ -126,7 +126,7 @@ flowchart TB
 | orchestrator | `agent_run`, `run_step`, `langgraph_checkpoint` | `startRun(request)`, `resumeRun(runId, decision)` | agent-registry, agents, guardrails, jobs | JARVIS-21…24 |
 | agent-registry | `agent_definition`, `agent_version`, `prompt_template` | `resolve(agentKey, version?)` | config | JARVIS-14, 25…28 |
 | agents | – (stateless logic) | `ExecutiveAgent`, `ItQeAgent`, `BizOpsAgent`, `ResearchAgent` sub-graphs | model-gateway, tool-gateway, retrieval, memory | JARVIS-25…28 |
-| model-gateway | `model_route`, `model_call` | `complete()`, `stream()`, `embed()` | usage-cost, config, audit | JARVIS-23, (new) |
+| model-gateway | `model_route`, `model_call` | Text model contract: `complete()`, `stream()`, `embed()` (sanitised content only). Speech transcription contract: `transcribe()` (raw audio; disabled for Release 1) | usage-cost, config, audit | JARVIS-23, (new) |
 | guardrails | `guardrail_event` | `checkInput()`, `checkOutput()`, `wrapUntrusted()` | model-gateway (classifier) | JARVIS-41 |
 | memory | `memory_item` | `remember()`, `recall(scope)`, `forget()` | retrieval | JARVIS-29, 31 |
 | retrieval | `document_chunk` (vectors) | `search(query, scope, k)` | model-gateway (embed) | JARVIS-30 |
@@ -154,7 +154,7 @@ flowchart TB
 | UI kit | Tailwind CSS + shadcn/ui (Radix) | Accessible primitives, no licence cost |
 | Markdown | `react-markdown` + `rehype-sanitize`; **no remote images by default** | Blocks data-exfiltration via image URLs (see Security §8) |
 | Auth | OIDC Authorization Code + PKCE against Cognito; tokens in memory, refresh via HttpOnly cookie on the API domain | Avoids tokens in localStorage |
-| Voice input | Browser MediaRecorder → API → STT provider via model-gateway | Provider-independent (OQ-12) |
+| Voice input | Browser MediaRecorder → API → STT provider via the separate speech transcription contract (raw audio, not sanitised) | Provider-independent (OQ-12); **planned, disabled for Release 1** pending OQ-25 and V-14 |
 | i18n | `i18next` (English first, Tamil ready) | Tamil users |
 
 Main screens: Chat workspace (project switcher, agent chips, streaming answer, citations panel), Approval inbox, Knowledge manager, Tasks & briefings, Admin (agents, model routes, connectors, budgets), Audit & usage.

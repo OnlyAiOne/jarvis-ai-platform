@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Version | 1.0 |
+| Version | 1.1 – wording on checks and validations clarified after the Round 3 review (R3-07) |
 | Date | 2026-12-10 |
 | Status | **Proposed – not approved.** Prepared for the independent Round 3 review and the Product Owner. **Architecture approval has not been granted, and this document does not grant it** |
 | Author | Claude (Solution Architect) |
@@ -13,7 +13,8 @@
 
 - **The architecture is not approved.** Only the Product Owner can grant documentary approval (Open Questions §6.1, level 1), after the independent Round 3 review.
 - **Only documentation changed.** No application code, AWS resource, OpenTofu/Terraform code, GitHub workflow, deployment or Jira issue was created, changed or deleted.
-- **No test, evaluation or validation has been executed.** Every validation except V-07 is "Not started"; V-07 is "In progress" (partial desk check of prices). None is marked Passed.
+- **Only static documentation checks were performed** (§8): link and anchor resolution, Mermaid syntax parsing, text searches and git-diff comparisons. These are **not** technical validation and **not** production evidence.
+- **No application test, AI evaluation or technical validation (V-01…V-14) has been executed.** Every validation except V-07 is "Not started"; V-07 is "In progress" (partial desk check of published prices). None is marked Passed.
 - **No approved PO decision was changed.** ADR-003, 007, 010, 013, 014, 015 and OQ-01…16 are unchanged (traceability §5). Every new item is labelled **PROPOSED / PENDING PO APPROVAL**.
 
 ## 2. Changes by finding
@@ -94,9 +95,11 @@ V-01…V-14, register in [Open Questions §6.2](JARVIS_Open_Questions_and_Assump
 | R-13 | Google OAuth policy details unconfirmed | V-12 |
 | F-04 residual | No WAF in the lean pilot unless approved | OQ-19 |
 
-## 8. Consistency checks performed (2026-12-10)
+## 8. Static documentation checks performed (2026-12-10)
 
-| Check | Result |
+These checks examine the **documents only**. "Passed" below means the document check found no problem. It is not a test result, an evaluation result or the outcome of any technical validation.
+
+| Documentation check | Result |
 |---|---|
 | Every relative link and anchor in `docs/architecture` resolves (scripted check) | Passed (0 broken) |
 | All Mermaid diagrams parse with Mermaid 11 | Passed (29 diagrams, 0 errors); one voice sequence diagram fixed during the check |

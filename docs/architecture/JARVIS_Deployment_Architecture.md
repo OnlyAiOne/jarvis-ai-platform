@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.4 – Round 2 review remediation (R2-05, R2-10, R2-11); 0.3 – Round 1 review remediation (F-04, F-05, F-06, F-09; gaps 6, 7) |
+| Version | 0.5 – Round 3 review remediation (R3-04, R3-05); 0.4 – Round 2 review remediation (R2-05, R2-10, R2-11); 0.3 – Round 1 review remediation (F-04, F-05, F-06, F-09; gaps 6, 7) |
 | Status | Proposed – not approved — **no AWS resources are created by this document** |
 | Jira | JARVIS-16, JARVIS-46, JARVIS-47, JARVIS-48, JARVIS-49 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
@@ -270,7 +270,11 @@ The model keeps **two separate budgets** (review gap 6):
 | Public IPv4 (tasks in public subnets, no NAT) | $0.005/h per IP while tasks run | $2–4 |
 | CloudFront, CloudWatch, S3, ECR, KMS, Route 53 | | $6–10 |
 | **Infra subtotal** | | **≈ $35–45** |
-| AI: evaluation suites and E2E (grows with the datasets, QE §5) | Phases 2–3: $20–40; full datasets (Phase 6): $80–140 | **$20–140** (proposed cap $100, OQ-18) |
+| AI: evaluation suites and E2E (grows with the datasets, QE §5) | Demand: Phases 2–3 $20–40; full datasets (Phase 6) $80–140, more with the larger Round 3 datasets | **$20–100** with the proposed $100 staging cap (OQ-18) |
+| **Total, capped** | Infra ≈ $35–45 + AI ≤ $100 | **≈ $55–145** |
+| *Uncapped scenario (not proposed)* | Infra ≈ $35–45 + AI demand up to $140 | *≈ $55–185* |
+
+**Staging cap (R3-04).** With the proposed $100 cap, staging costs at most ≈ $145/month, under the infrastructure assumptions above. If full-regression demand exceeds the cap, runs are scheduled less often or the PO raises the cap (OQ-18); the cap is not exceeded automatically. The $185 figure applies only to an uncapped scenario.
 
 *Saving option:* create/destroy the staging ALB with the schedule via OpenTofu (saves ~$12) at the cost of slower start-up.
 
@@ -285,7 +289,7 @@ Two scenarios: the **lean restricted pilot** approved for go-live (OQ-15) and th
 | Compute | Fargate ARM64: $0.02383 per vCPU-hour and $0.00261 per GB-hour. Task counts are the baseline counts of §3. Autoscaling above the baseline is a variant (below) |
 | RDS | PostgreSQL db.t4g.small: Single-AZ $0.042/h, Multi-AZ $0.084/h. 50 GB gp3 at $0.131 (Single-AZ) or $0.262 (Multi-AZ) per GB-month. Backup storage up to the database size is free; daily cross-region snapshot copies are kept 35 days |
 | Networking | Internal ALB $0.0239/h plus 0.1–0.5 LCU at $0.008/LCU-hour. One fck-nat instance (t4g.nano + 8 GB EBS) with one public IPv4 address ($0.005/h). No interface endpoints. Low data volumes (< 50 GB/month out) |
-| Edge | CloudFront within the permanent free allowance (1 TB, 10 M requests). WAF: $5 per web ACL, $1 per rule or managed rule group, $0.60 per million requests |
+| Edge | CloudFront within the permanent free allowance (1 TB, 10 M requests). WAF: $5 per web ACL, $1 per rule or managed rule group, $0.60 per million requests. **These WAF prices may change from 1 February 2027** (reported by the Round 3 review, not yet verified here); V-07 refreshes them before production (R3-05) |
 | Security and logs | 5 CMKs + 1 asymmetric signing key ($1 each) plus requests; ≈ 5 GB logs/month at $0.67/GB ingest; ≈ 10 custom metrics at $0.30; ≈ 15 alarms at $0.10; one canary every 15 minutes at $0.0017 per run (≈ $5) |
 | ClamAV | Runs inside the ingestion sandbox task (Data §5.1), so there is no always-on service. Always-on is a variant (V-10 fallback) |
 | Excluded | AI usage (separate budget, §8.4); GitHub (outside AWS); **taxes (AWS invoices in India add GST)**; support plans beyond Basic; Savings Plans discounts; dev and staging (§8.1–§8.2) |
@@ -301,7 +305,7 @@ Two scenarios: the **lean restricted pilot** approved for go-live (OQ-15) and th
 | NAT | fck-nat: $4–5 | fck-nat (one instance): $4–5 | NAT Gateway is a variant |
 | Public IPv4 | 1 address: $3.7 | 1 address: $3.7 | The internal ALB needs no public IP. v0.3 showed $4–8 for the full configuration, which assumed a second NAT address |
 | VPC interface endpoints | $0 | $0 | Variant: ≈ $9.5 per endpoint per AZ ($0.013/h; v0.3 had $7.3) |
-| AWS WAF | **$0 as approved, or $9–11 with PC-01 (OQ-19)** | $10–13 | 3–5 rules/managed groups + requests |
+| AWS WAF | **$0 as approved, or $9–11 with PC-01 (OQ-19)** | $10–13 | 3–5 rules/managed groups + requests. Current list price, **not a permanent production cost**: pricing may change from 1 Feb 2027; refreshed in V-07 before production |
 | CloudFront data transfer + requests | $0–2 | $0–3 | Free allowance |
 | Internet data transfer out (outside CloudFront) | $0–1 | $0–1 | First 100 GB/month free across services |
 | Cross-AZ data transfer | $0–1 | $0–2 | $0.01/GB each way |
@@ -371,7 +375,7 @@ Check: the blended cost per call is $0.0333 / 4.15 ≈ $0.0080, close to v0.2's 
 | Retries (≈ 5 %) and cache writes (≈ 5 %) | $10 | $30 | Assumption; measured in Phase 2 (cache writes cost 1.25× input for the 5-minute TTL) |
 | Web search | $9 | $27 | 10 % of requests × 3 searches × $10 per 1,000 searches (price confirmed 2026-12-10) |
 | Embeddings (query + incremental documents) | ≈ $1–2 | ≈ $2 | Hosted embedding model (OQ-06); initial bulk ingestion of ≈ 20 M tokens is a one-off of a few dollars |
-| Speech-to-text (Azure) | $0–3 | $0–5 | Free tier covers ≈ 5 audio hours/month |
+| Speech-to-text (Azure) – **optional** | $0 in Release 1 | $0 in Release 1 | Only in a future voice-enabled scenario (OQ-25, V-14). Then ≈ $0–3 / $0–5: free tier covers ≈ 5 audio hours/month |
 | Online judge evaluations | $0 (off by default, OQ-21) | $0 (or ≈ $7 if enabled at 5 %) | Data §9 |
 | **Total AI (production)** | **≈ $122** (v0.3: ≈ $125) | **≈ $360** (v0.3: ≈ $370) | |
 
@@ -417,7 +421,7 @@ These metrics appear on the "AI quality & cost" dashboard and in the monthly Fin
 | Environment | Infra | AI | Total (indicative) |
 |---|---|---|---|
 | Dev | $5–10 | $10–30 | **$15–40** |
-| Staging | $35–45 | $20–140 (proposed cap $100) | **$55–185** |
+| Staging | $35–45 | $20–100 (proposed cap $100) | **≈ $55–145** capped; ≈ $55–185 only in an uncapped scenario |
 | Production – lean restricted pilot (OQ-15) | ≈ $116–148 (≈ $125–159 with WAF, PC-01) | ≈ $122 at 100 requests/day; **capped at $150** | **≈ $240–310** |
 | Production – full configuration (later) | ≈ $189–235 baseline (variants in §8.3) | $150 cap (≈ $360 if 300 requests/day and the cap is raised) | **≈ $340–385** at the cap; ≈ $550–595 if the cap is raised |
 

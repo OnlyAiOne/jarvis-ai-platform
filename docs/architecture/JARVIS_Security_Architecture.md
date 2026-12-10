@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.4 – Round 2 review remediation (R2-02, R2-03, R2-06, R2-10); Round 1: F-03, F-04, F-09, F-14, gaps 2, 3 |
+| Version | 0.5 – Round 3 review remediation (R3-01, R3-02, R3-09); 0.4 – Round 2 review remediation (R2-02, R2-03, R2-06, R2-10); Round 1: F-03, F-04, F-09, F-14, gaps 2, 3 |
 | Status | Proposed – not approved |
 | Jira | JARVIS-16, JARVIS-38, JARVIS-39, JARVIS-40, JARVIS-41, JARVIS-37 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
@@ -165,7 +165,7 @@ Prompt injection cannot be fully prevented at the model level. JARVIS therefore 
 | 12 | **MCP tool description pinning & review** | Integration | LLM03 Supply Chain |
 | 13 | **Red-team test suite** (promptfoo red-team + curated corpus, garak optional) as a blocking CI gate | QE | All |
 | 14 | **Risk can only go up**: the effective risk tier is computed by the policy engine from the registered tool, its arguments and the run's taint state. Agent-supplied fields can never lower it; unknown tools are denied | Policy | LLM06 |
-| 15 | **Sanitisation cannot be bypassed** (R2-02): the Model Gateway accepts only sanitised content, provider SDKs are importable only inside the gateway module, and the gateway re-scans every assembled request with the deterministic detectors and blocks on a hit. The data class can only go up. Details and the guaranteed/measured split: [Data §2.2](JARVIS_Data_Architecture.md#22-restricted-data-what-is-guaranteed-and-what-is-measured-r2-02) | Gateway | LLM02 |
+| 15 | **Sanitisation cannot be bypassed** (R2-02, R3-01): the Model Gateway's **text model contract** accepts only sanitised content, provider SDKs are importable only inside the gateway module, and the gateway re-scans every assembled request with the deterministic detectors and blocks on a hit. The data class can only go up. Raw audio uses the separate transcription contract, is not sanitised and is disabled for Release 1 (§11.1). Details and the guaranteed/measured split: [Data §2.2](JARVIS_Data_Architecture.md#22-restricted-data-what-is-guaranteed-and-what-is-measured-r2-02) | Gateway | LLM02 |
 
 ## 9. Human approval workflow
 
@@ -355,12 +355,12 @@ This table separates the **proposed lean-pilot design**, which is still subject 
 
 ### 11.1 Voice input privacy (R2-03)
 
-Voice input is the one path where content reaches an external provider **before** the text sanitiser can run: audio cannot be redacted. It is therefore handled as a separate, explicitly consented path. The full flow is in [Integration §4.6](JARVIS_Integration_Architecture.md#46-speech-voice-input).
+**Status: Azure AI Speech is **planned but disabled for Release 1** (feature flag off) pending the PO decision OQ-25 and validation V-14.** Voice input is the one path where content reaches an external provider **before** the text sanitiser can run: raw audio cannot be redacted, and this design does not claim that it is sanitised before transmission. It therefore uses a separate speech transcription contract (Data §2.2, item 5) and is handled as a separate, explicitly consented path. The full flow is in [Integration §4.6](JARVIS_Integration_Architecture.md#46-speech-voice-input).
 
 | Control | Design |
 |---|---|
 | Classification | Voice **audio** is classed **Confidential by default** and cannot be sanitised. The **transcript** is ordinary user text and goes through the normal sanitisation pipeline ([Data §2.1–§2.2](JARVIS_Data_Architecture.md#21-ingress-sanitisation-classify-and-redact-before-storage-or-model-use-f-01)) |
-| Provider approval | OQ-12 approved Azure AI Speech as the voice provider. OQ-05 approved Confidential data only for Anthropic and OpenAI. Sending Confidential audio to Azure therefore needs PO decision **OQ-25** after a terms review (S-05 extended to Azure). **Until then, voice input stays disabled** |
+| Provider approval | OQ-12 approved Azure AI Speech as the voice provider. OQ-05 approved Confidential data only for Anthropic and OpenAI. Sending Confidential audio to Azure therefore needs PO decision **OQ-25** after a terms review (S-05 extended to Azure). **Until then, and until V-14 has passed, voice input stays disabled for Release 1.** Any later enablement is a recorded PO decision |
 | Consent and disclosure | Off by default for each user. Before first use, the user sees a notice: audio is processed by Microsoft Azure in India, JARVIS does not store audio, and passwords, card numbers, ID numbers or health details must not be spoken. Consent is recorded (notice version and time) as a user setting plus an audit event, and can be withdrawn at any time. Each recording shows a visible indicator |
 | Restricted data | Not supported in voice in Release 1. The notice warns the user. Group D values in the transcript are redacted before the transcript is used, and the user sees the redaction. Restricted data the user speaks anyway does reach the speech provider: this is a **residual risk** (R-24), reduced by the disclosure, the provider terms and the no-logging configuration |
 | Storage | Audio is **never stored** by JARVIS: no database, S3, disk or logs. It is relayed in memory and the buffer is discarded when the transcript returns or the request fails |
