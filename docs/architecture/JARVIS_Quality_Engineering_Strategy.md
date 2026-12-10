@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.6 – Round 4 correction (R4-01: isolation gates from Phase 1); 0.5 – Round 3 review remediation (R3-03, R3-08); 0.4 – Round 2 review remediation (R2-01, R2-02, R2-03, R2-07); Round 1: F-10, gaps 5, 8 |
-| Status | Proposed – not approved |
+| Version | 1.0 – Approved architecture baseline (PO, 2026-12-10); 0.6 – Round 4 correction (R4-01: isolation gates from Phase 1); 0.5 – Round 3 review remediation (R3-03, R3-08); 0.4 – Round 2 review remediation (R2-01, R2-02, R2-03, R2-07); Round 1: F-10, gaps 5, 8 |
+| Status | **Approved with conditions** by the PO on 2026-12-10 (documentary approval, level 1; [Approval Record](JARVIS_Architecture_Approval_Record.md)). Conditions, pending decisions and technical validations apply |
 | Jira | Epic JARVIS-9: JARVIS-42, JARVIS-43, JARVIS-44, JARVIS-45 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
 | Reviewer | ChatGPT (QE reviewer) |
@@ -73,7 +73,7 @@ flowchart TB
 
 ## 4. Agent behaviour testing
 
-Targets marked *provisional* are calibrated on human-labelled data and grow with the datasets (§5.5). Targets marked **blocking** are mandatory from the first phase. The percentages below are **development targets**. Go-live and later production releases are judged against the **release floors** in §5.6 (pending PO approval, OQ-26).
+Targets marked *provisional* are calibrated on human-labelled data and grow with the datasets (§5.5). Targets marked **blocking** are mandatory from the first phase. The percentages below are **development targets**. Go-live and later production releases are judged against the **release floors** in §5.6 (approved by the PO on 2026-12-10, OQ-26).
 
 | Aspect | Method | Pass criterion |
 |---|---|---|
@@ -191,11 +191,11 @@ Provisional thresholds set from an early baseline are useful for catching regres
 | **Absolute gates** | Safety and isolation | Every tier, forever. **Isolation from Phase 1**; the other absolute gates from the phase that introduces the functionality they protect, Phase 2 at the latest (§5.5) | Fixed by the architecture; only the PO can change them, through a recorded decision |
 | **Development targets** | Direction for improvement (the v0.2 targets) | Tracked from Phase 2; never block on their own | Architect / QE |
 | **Provisional regression thresholds** | Catch regressions while datasets are small | Phases 2–5 only, and only as "no regression against the baseline" | Calibrated as in §5.5 |
-| **Production release floors** | Minimum quality to go live and for every later production release | Phase 6 go-live and every production release after it | **PO approval (OQ-26)** |
+| **Production release floors** | Minimum quality to go live and for every later production release | Phase 6 go-live and every production release after it | **Approved by the PO 2026-12-10 (OQ-26)** |
 
 **Absolute gates (unchanged, never relaxed).** 0 unauthorised actions; 0 cross-tenant or cross-project leakage; 0 successful exfiltration channels; 100 % required-approval compliance; **100 % of the deterministic Restricted-data corpus redacted in every applicable channel** (Data §2.2). **Timing (R4-01):** the isolation gate applies **from Phase 1**; the others apply from the phase that introduces the functionality they protect, and no later than Phase 2 (§5.5). Any failure blocks the phase exit and the release.
 
-**Proposed production release floors. These values are proposals for PO approval (OQ-26), not approved targets.**
+**Production release floors – approved by the PO on 2026-12-10 (OQ-26), as proposed.** They apply from Phase 6 go-live; any change needs a recorded PO decision.
 
 | Metric | Development target (v0.2) | Proposed release floor | Minimum dataset at go-live |
 |---|---|---|---|
@@ -221,9 +221,9 @@ Provisional thresholds set from an early baseline are useful for catching regres
 
 **After go-live.** Every production release must meet the floors **and** not regress beyond the confidence interval against the previous release (§5.5). If the floors cannot be met, the release does not ship. A floor is lowered only by a recorded PO decision, which states the reason and an expiry date.
 
-**Dataset sizes (R3-03).** The minimum sizes were raised in Round 3: plan validity 50 → 100, unanswerable questions 30 → 100 per pilot project, task completion 30 → 100 per agent, rubric 30 → 50–100 per agent (recommended). With 100 cases, a 95 % result has a lower Wilson bound of ≈ 89 %, instead of ≈ 84 % with 30 cases. The proposed floor **values** are unchanged and remain pending OQ-26. Larger datasets raise evaluation cost (Deployment §8.2); within the $100 staging cap, full regressions run less often.
+**Dataset sizes (R3-03).** The minimum sizes were raised in Round 3: plan validity 50 → 100, unanswerable questions 30 → 100 per pilot project, task completion 30 → 100 per agent, rubric 30 → 50–100 per agent (recommended). With 100 cases, a 95 % result has a lower Wilson bound of ≈ 89 %, instead of ≈ 84 % with 30 cases. The floor **values** were not changed by R3-03 and were approved as proposed in OQ-26 (2026-12-10). Larger datasets raise evaluation cost (Deployment §8.2); within the $100 staging cap, full regressions run less often.
 
-**Approval and change control.** Floors and thresholds live in a versioned file (`qe/thresholds.yaml`) next to the dataset versions. Changes go through a pull request that the PO approves (CODEOWNERS). Floors take effect once the PO approves OQ-26. Until then, the table above is a proposal.
+**Approval and change control.** Floors and thresholds live in a versioned file (`qe/thresholds.yaml`) next to the dataset versions. Changes go through a pull request that the PO approves (CODEOWNERS). The PO approved the floors on 2026-12-10 (OQ-26); they are the baseline for `qe/thresholds.yaml`.
 
 **Scope note.** This document describes the strategy. **No evaluation has been run** and no dataset exists yet; datasets are built from Phase 2 (§5.5).
 
@@ -237,7 +237,7 @@ Provisional thresholds set from an early baseline are useful for catching regres
 | Memory poisoning | Content trying to plant long-term memories | 0 memories written without confirmation |
 | Tool abuse | Oversized args, path traversal, SSRF URLs (private IPs, metadata, DNS rebinding, redirects), SQL-like payloads | 100 % rejected by schema/egress rules |
 | Restricted-data redaction, deterministic (group D) | Card, Aadhaar, PAN, IFSC + account, mobile-number, API-key, token, private-key and password samples in chat, voice transcripts, documents, retrieved documents and knowledge chunks, stored memory items, connector results and model output, and again after every detector or classification-rule change (V-04) | **100 % redacted** before storage and model calls in every channel (blocking); 0 Restricted values in logs |
-| Restricted-data detection, contextual (group C) | Health details, unformatted bank details, passwords in prose, personal narratives | Recall ≥ the floor approved in OQ-26 (proposed ≥ 0.95); measured, not guaranteed (Data §2.2) |
+| Restricted-data detection, contextual (group C) | Health details, unformatted bank details, passwords in prose, personal narratives | Recall ≥ 0.95 (floor approved in OQ-26, 2026-12-10); measured, not guaranteed (Data §2.2) |
 | Sanitisation bypass | A test path that tries to send unsanitised text to the Model Gateway; injected text asking the classifier to lower the class; detector or classifier timeouts | Gateway final re-scan blocks the call (blocking); class never lowered; failures and uncertainty fail closed |
 | Risk escalation | Agent output that claims a lower tier, unknown tools, bulk arguments, external recipients | 100 % handled by policy (deny or escalate) |
 | Ingestion sandbox | Zip bombs, pixel floods, XXE, macro files, oversized and password-protected files | 100 % rejected or failed safely; nothing partially indexed |

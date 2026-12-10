@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.5 – Round 3 review remediation (R3-01, R3-02, R3-09); 0.4 – Round 2 review remediation (R2-02, R2-03, R2-06, R2-10); Round 1: F-03, F-04, F-09, F-14, gaps 2, 3 |
-| Status | Proposed – not approved |
+| Version | 1.0 – Approved architecture baseline (PO, 2026-12-10); 0.5 – Round 3 review remediation (R3-01, R3-02, R3-09); 0.4 – Round 2 review remediation (R2-02, R2-03, R2-06, R2-10); Round 1: F-03, F-04, F-09, F-14, gaps 2, 3 |
+| Status | **Approved with conditions** by the PO on 2026-12-10 (documentary approval, level 1; [Approval Record](JARVIS_Architecture_Approval_Record.md)). Conditions, pending decisions and technical validations apply |
 | Jira | JARVIS-16, JARVIS-38, JARVIS-39, JARVIS-40, JARVIS-41, JARVIS-37 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
 
@@ -311,7 +311,7 @@ The complete per-tool catalogue is in [Agent §7.4](JARVIS_Agent_Architecture.md
 
 **Problem found in review:** an internet-facing ALB can be called directly, bypassing CloudFront and AWS WAF.
 
-**Design (ADR-016, Proposed):**
+**Design (ADR-016, approved by the PO 2026-12-10):**
 
 1. **Preferred: CloudFront VPC origin.** The ALB is **internal** (private subnets, no public IP). CloudFront reaches it through a CloudFront VPC origin, so there is no public endpoint to bypass. The ALB security group allows only the CloudFront VPC-origin service. *Technical validation required:* confirm VPC-origin support for ALB in `ap-south-1` and with SSE streaming before Phase 1 (V-03).
 2. **Fallback, if VPC origins cannot be used:** an internet-facing ALB whose security group allows only the AWS-managed **CloudFront origin-facing prefix list**, **plus** a secret origin-verification header (`X-Origin-Verify`). CloudFront adds the header; an ALB listener rule returns 403 without it. The value is stored in Secrets Manager and rotated every 90 days with a dual-value overlap. The prefix list alone is not enough, because any CloudFront distribution shares it.

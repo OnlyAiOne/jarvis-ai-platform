@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.5 – Round 3 review remediation (R3-09); 0.4 – Round 2 review remediation (R2-04, R2-10; queue role in TB-3 → TB-5); Round 1: F-04 trust boundary |
-| Status | Proposed – not approved |
+| Version | 1.0 – Approved architecture baseline (PO, 2026-12-10); 0.5 – Round 3 review remediation (R3-09); 0.4 – Round 2 review remediation (R2-04, R2-10; queue role in TB-3 → TB-5); Round 1: F-04 trust boundary |
+| Status | **Approved with conditions** by the PO on 2026-12-10 (documentary approval, level 1; [Approval Record](JARVIS_Architecture_Approval_Record.md)). Conditions, pending decisions and technical validations apply |
 | Jira | JARVIS-12 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
 

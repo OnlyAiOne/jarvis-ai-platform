@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.4 – Round 2 review remediation (R2-04: Gmail write tools gated by OQ-23); Round 1: F-03, F-07, F-08, F-13 |
-| Status | Proposed – not approved |
+| Version | 1.0 – Approved architecture baseline (PO, 2026-12-10); 0.4 – Round 2 review remediation (R2-04: Gmail write tools gated by OQ-23); Round 1: F-03, F-07, F-08, F-13 |
+| Status | **Approved with conditions** by the PO on 2026-12-10 (documentary approval, level 1; [Approval Record](JARVIS_Architecture_Approval_Record.md)). Conditions, pending decisions and technical validations apply |
 | Jira | JARVIS-14, JARVIS-21…28 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
 

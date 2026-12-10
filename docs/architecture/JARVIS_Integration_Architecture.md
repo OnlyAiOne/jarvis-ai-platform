@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.5 – Round 3 review remediation (R3-01, R3-09); 0.4 – Round 2 review remediation (R2-03, R2-04, R2-09); Round 1: F-08, F-13, F-14 |
-| Status | Proposed – not approved |
+| Version | 1.0 – Approved architecture baseline (PO, 2026-12-10); 0.5 – Round 3 review remediation (R3-01, R3-09); 0.4 – Round 2 review remediation (R2-03, R2-04, R2-09); Round 1: F-08, F-13, F-14 |
+| Status | **Approved with conditions** by the PO on 2026-12-10 (documentary approval, level 1; [Approval Record](JARVIS_Architecture_Approval_Record.md)). Conditions, pending decisions and technical validations apply |
 | Jira | JARVIS-16, JARVIS-32, JARVIS-33, JARVIS-34 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
 

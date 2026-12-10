@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.5 – Round 3 review remediation (R3-04, R3-05); 0.4 – Round 2 review remediation (R2-05, R2-10, R2-11); 0.3 – Round 1 review remediation (F-04, F-05, F-06, F-09; gaps 6, 7) |
-| Status | Proposed – not approved — **no AWS resources are created by this document** |
+| Version | 1.0 – Approved architecture baseline (PO, 2026-12-10); 0.5 – Round 3 review remediation (R3-04, R3-05); 0.4 – Round 2 review remediation (R2-05, R2-10, R2-11); 0.3 – Round 1 review remediation (F-04, F-05, F-06, F-09; gaps 6, 7) |
+| Status | **Approved with conditions** by the PO on 2026-12-10 (documentary approval, level 1; [Approval Record](JARVIS_Architecture_Approval_Record.md)). Conditions, pending decisions and technical validations apply — **no AWS resources are created by this document** |
 | Jira | JARVIS-16, JARVIS-46, JARVIS-47, JARVIS-48, JARVIS-49 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
 
@@ -270,11 +270,11 @@ The model keeps **two separate budgets** (review gap 6):
 | Public IPv4 (tasks in public subnets, no NAT) | $0.005/h per IP while tasks run | $2–4 |
 | CloudFront, CloudWatch, S3, ECR, KMS, Route 53 | | $6–10 |
 | **Infra subtotal** | | **≈ $35–45** |
-| AI: evaluation suites and E2E (grows with the datasets, QE §5) | Demand: Phases 2–3 $20–40; full datasets (Phase 6) $80–140, more with the larger Round 3 datasets | **$20–100** with the proposed $100 staging cap (OQ-18) |
+| AI: evaluation suites and E2E (grows with the datasets, QE §5) | Demand: Phases 2–3 $20–40; full datasets (Phase 6) $80–140, more with the larger Round 3 datasets | **$20–100** with the $100 staging cap (OQ-18, decided 2026-12-10) |
 | **Total, capped** | Infra ≈ $35–45 + AI ≤ $100 | **≈ $55–145** |
 | *Uncapped scenario (not proposed)* | Infra ≈ $35–45 + AI demand up to $140 | *≈ $55–185* |
 
-**Staging cap (R3-04).** With the proposed $100 cap, staging costs at most ≈ $145/month, under the infrastructure assumptions above. If full-regression demand exceeds the cap, runs are scheduled less often or the PO raises the cap (OQ-18); the cap is not exceeded automatically. The $185 figure applies only to an uncapped scenario.
+**Staging cap (R3-04).** With the $100 cap (OQ-18, decided 2026-12-10), staging costs at most ≈ $145/month, under the infrastructure assumptions above. If full-regression demand exceeds the cap, runs are scheduled less often or the PO raises the cap (OQ-18); the cap is not exceeded automatically. The $185 figure applies only to an uncapped scenario.
 
 *Saving option:* create/destroy the staging ALB with the schedule via OpenTofu (saves ~$12) at the cost of slower start-up.
 
@@ -402,7 +402,7 @@ Check: the blended cost per call is $0.0333 / 4.15 ≈ $0.0080, close to v0.2's 
 | At 95 % | Downgrade mode: routes marked `downgradable` use `route.small`; at most 1 web search per request; non-essential scheduled jobs are skipped |
 | At 100 % (cap exhausted) | **New runs are refused** with a clear message; runs in progress finish their current step and return a partial answer; scheduled briefings pause; already-approved actions that need no model call can still execute. Only the PO can raise the cap (audited); there is no automatic overspend |
 | Provider-side backstop | Spend limits in the Anthropic and OpenAI consoles set slightly above the in-app cap, in case the in-app control fails (verify the available provider features, V-07) |
-| Separate budgets | Staging/eval AI budget (proposed $100) and dev AI budget are separate from production, so evaluation runs never consume production budget |
+| Separate budgets | Staging/eval AI budget ($100, OQ-18, decided 2026-12-10) and dev AI budget are separate from production, so evaluation runs never consume production budget |
 
 ### 8.6 Cost per completed task and per agent (review gap 7)
 
@@ -421,7 +421,7 @@ These metrics appear on the "AI quality & cost" dashboard and in the monthly Fin
 | Environment | Infra | AI | Total (indicative) |
 |---|---|---|---|
 | Dev | $5–10 | $10–30 | **$15–40** |
-| Staging | $35–45 | $20–100 (proposed cap $100) | **≈ $55–145** capped; ≈ $55–185 only in an uncapped scenario |
+| Staging | $35–45 | $20–100 (cap $100, OQ-18) | **≈ $55–145** capped; ≈ $55–185 only in an uncapped scenario |
 | Production – lean restricted pilot (OQ-15) | ≈ $116–148 (≈ $125–159 with WAF, PC-01) | ≈ $122 at 100 requests/day; **capped at $150** | **≈ $240–310** |
 | Production – full configuration (later) | ≈ $189–235 baseline (variants in §8.3) | $150 cap (≈ $360 if 300 requests/day and the cap is raised) | **≈ $340–385** at the cap; ≈ $550–595 if the cap is raised |
 

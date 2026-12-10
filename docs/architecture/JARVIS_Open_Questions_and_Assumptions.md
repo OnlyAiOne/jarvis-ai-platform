@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.5 – Round 3 review remediation (R3-02, R3-05, R3-08, R3-09); 0.4 – Round 2 review remediation |
-| Status | OQ-01…16 answered by the PO on 2026-12-09 (unchanged). **OQ-17…26 are open and PENDING PO APPROVAL.** Awaiting the independent Round 3 review |
+| Version | 1.0 – Approved architecture baseline (PO, 2026-12-10); 0.5 – Round 3 review remediation (R3-02, R3-05, R3-08, R3-09); 0.4 – Round 2 review remediation |
+| Status | **Approved with conditions** by the PO on 2026-12-10 (documentary approval, level 1; [Approval Record](JARVIS_Architecture_Approval_Record.md)). Conditions, pending decisions and technical validations apply. OQ-01…16 answered on 2026-12-09 (unchanged). **OQ-18 and OQ-26 decided on 2026-12-10.** OQ-17 and OQ-19…25 remain open and PENDING PO APPROVAL |
 | Jira | JARVIS-11, JARVIS-17 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
 
@@ -49,7 +49,7 @@ These questions came out of the Round 1 remediation. **None of them is decided.*
 | ID | Question | Recommendation (not approved) | Needed before | Related |
 |---|---|---|---|---|
 | OQ-17 | Which disaster-recovery region should receive the daily backup copies? | **ap-south-2 (Hyderabad)**, provided validation V-08 confirms that every service in the recovery runbook is available; otherwise ap-southeast-1 | Phase 6 | ADR-017, Deployment §9.1 |
-| OQ-18 | The $150/month AI cap supports ≈ 120–125 requests/day (Round 2 figures; Round 1: 115–120), not the 300/day in A-05. Keep, raise or lower cost per request? Also: staging/eval AI budget | **Keep $150 for the pilot** with the degradation ladder (Deployment §8.5), re-measure after 4 weeks of real use; **staging/eval AI cap $100** | Phase 2 | Deployment §8.4–§8.5, OQ-14 |
+| OQ-18 | The $150/month AI cap supports ≈ 120–125 requests/day (Round 2 figures; Round 1: 115–120), not the 300/day in A-05. Keep, raise or lower cost per request? Also: staging/eval AI budget | **DECIDED by the PO 2026-12-10:** keep $150/month for production and a separate $100/month staging/evaluation cap; re-measure after 4 weeks (V-11). *Recommendation was:* **Keep $150 for the pilot** with the degradation ladder (Deployment §8.5), re-measure after 4 weeks of real use; **staging/eval AI cap $100** | Phase 2 | Deployment §8.4–§8.5, OQ-14 |
 | OQ-19 | Proposed change **PC-01**: add a minimal AWS WAF web ACL to the lean pilot (≈ $9–11/month). This changes the "no WAF" element of the approved OQ-15 | **Add WAF to the pilot.** If declined, the pilot stays restricted with the compensating controls in Security §10.2 | Phase 6 | Security §10.2, Deployment §3 |
 | OQ-20 | Is a content-free, pseudonymised audit archive kept for 7 years acceptable, with erasure done by deleting the pseudonym mapping? The archive stays **personal data while it remains linkable** (identifier inventory in Data §7.1) | **Yes**, subject to confirmation by the legal/privacy review the PO arranges (OQ-11), which answers the five questions in Data §7.1 | Phase 1 design; confirmed before Phase 6 | Data §7.1, Security §7 |
 | OQ-21 | May production conversations be sampled for online evaluation by a judge model? | **Off by default**; enable per project later only with explicit PO consent and sanitised samples | Phase 6 | Data §9, QE §12 |
@@ -64,7 +64,7 @@ The revised roadmap (sequential phases, ≈ 28 weeks plus ≈ 4 weeks contingenc
 | OQ-23 | OQ-08 approved Google Workspace **read-only**. Should JARVIS be allowed to **write** to Gmail: create drafts in the user's Gmail (`mail.create_gmail_draft`, R3) and/or send (`mail.send`, R4)? Both need the `gmail.compose` scope, which also permits sending | **Not in Release 1.** Keep drafts inside JARVIS (`mail.draft`); the user copies or downloads them. Revisit after the pilot | Phase 5 | Integration §4.3, Agent §7.4, Security §9.4 |
 | OQ-24 | Which Google OAuth app configuration and user population? Internal (one Workspace organisation) or External (personal Google accounts); which users connect Google | **Internal** if the OnlyAI and Cow Bank business accounts are in one Workspace organisation; otherwise External "In production" for the PO's own account only. Never Testing mode in production (7-day tokens) | Phase 5 (after V-12) | Integration §4.3.2, ADR-018 |
 | OQ-25 | Voice audio may contain Confidential data, but OQ-05 approves Confidential data only for Anthropic and OpenAI. May Confidential **audio** be processed by Azure AI Speech (approved as the voice provider in OQ-12), with opt-in consent and logging off? | **Yes**, after the provider terms review (S-05 extended to Azure) and V-14; per-user opt-in with the disclosure in Security §11.1. Until then voice stays disabled | Phase 5 | Integration §4.6, Security §11.1 |
-| OQ-26 | Approve the proposed **production release floors** for AI quality (QE §5.6), the contextual-redaction recall target (Data §2.2), and the rule that floors are checked on the lower 95 % confidence bound | **Approve as proposed**; review them after 3 months of production use | Phase 2 (floors known before datasets are built); applied at Phase 6 | QE §5.6, NFR-13, NFR-15 |
+| OQ-26 | Approve the proposed **production release floors** for AI quality (QE §5.6), the contextual-redaction recall target (Data §2.2), and the rule that floors are checked on the lower 95 % confidence bound | **DECIDED by the PO 2026-12-10: approved as proposed** (QE §5.6). *Recommendation was:* **Approve as proposed**; review them after 3 months of production use | Phase 2 (floors known before datasets are built); applied at Phase 6 | QE §5.6, NFR-13, NFR-15 |
 
 ### 1.4 Decision briefs for items pending PO approval (Round 2)
 
@@ -73,16 +73,16 @@ The revised roadmap (sequential phases, ≈ 28 weeks plus ≈ 4 weeks contingenc
 | Item | Current proposal | Options considered | Recommended | Benefits and risks | Cost and operations | Dependencies and validation |
 |---|---|---|---|---|---|---|
 | **PC-01 / OQ-19** WAF in the lean pilot | Add a minimal WAF web ACL to the pilot | (a) Keep "no WAF" (approved OQ-15) with compensating controls; (b) minimal WAF; (c) full production WAF set | (b) | Filters common attacks and rate-limits auth endpoints on an internet-reachable pilot. Risk of (a): attacks reach the application layer; mitigated by invitation-only access, MFA, geo-restriction and app rate limits | ≈ $9–11/month; WAF logs and alarms to watch | Changes an element of approved OQ-15. ADR-016 is independent of it |
-| **ADR-016** origin protection | Internal ALB behind a CloudFront VPC origin | A VPC origin; B prefix list + secret header; C app checks only (rejected) | A, fallback B | No direct internet path; B needs header rotation | A $0 extra; B ≈ $0.40/month + rotation runbook | V-03 (Phase 1) |
+| **ADR-016** origin protection – **APPROVED 2026-12-10** | Internal ALB behind a CloudFront VPC origin | A VPC origin; B prefix list + secret header; C app checks only (rejected) | A, fallback B | No direct internet path; B needs header rotation | A $0 extra; B ≈ $0.40/month + rotation runbook | V-03 (Phase 1) |
 | **ADR-017 / OQ-17** DR region | ap-south-2 (Hyderabad) | A ap-south-2; B ap-southeast-1; C no copy (contradicts OQ-07) | A if V-08 passes, else B | A keeps backups in India; risk of a missing service. B mature but outside India | ≈ $3–8/month; runbook and annual game day in the chosen region | V-08 before the decision; decision before Phase 6 |
 | **ADR-018 / OQ-22** OAuth token storage | Envelope-encrypted DB table with RLS | A DB + envelope encryption; B SSM parameter per user; C Secrets Manager secret per user | A | Per-user isolation and transactional revocation; the crypto code is security-critical | Cents (KMS requests); no per-secret fee | OQ-24 configuration; V-12 (Phase 5) |
-| **OQ-18** AI budget level | Keep $150/month for the pilot; staging/eval cap $100 | Keep; raise to ≈ $375; keep and lower cost per request | Keep $150 + degradation ladder; re-measure after 4 weeks | $150 covers ≈ 120–125 requests/day; heavier use degrades service | Monthly review of cost per task | V-11 (measured call mix) |
+| **OQ-18** AI budget level – **DECIDED 2026-12-10** | Keep $150/month for the pilot; staging/eval cap $100 | Keep; raise to ≈ $375; keep and lower cost per request | Keep $150 + degradation ladder; re-measure after 4 weeks | $150 covers ≈ 120–125 requests/day; heavier use degrades service | Monthly review of cost per task | V-11 (measured call mix) |
 | **OQ-20** pseudonymised audit archive | Content-free, pseudonymised 7-year archive; erasure deletes the pseudonym mapping | As proposed; shorter archive period (would change OQ-10); full content-free *anonymous* archive (loses accountability) | As proposed, **subject to legal review** | Keeps accountability; pseudonymised data is still personal data while linkable (Data §7.1) | Erasure job; HMAC key destruction; certificate | Legal/privacy review (OQ-11) before Phase 6 |
 | **OQ-21** online evaluation | Off by default | Off; on for chosen projects with sanitised samples | Off; enable per project only with consent | Better quality signal vs processing production content | ≈ $7/month at 5 % if enabled | Data §9; judge providers per OQ-05 |
 | **OQ-23** Gmail writes | Not in Release 1 | None; drafts only; drafts + send | None in Release 1 | Avoids a write-capable Google grant; drafts must be copied manually | – | Integration §4.3; V-12 if approved |
 | **OQ-24** Google OAuth app type | Internal, if possible | Internal; External in production (unverified); External verified; Testing (dev only) | Internal | Internal avoids verification; External unverified has warnings and a 100-user cap; verification of restricted scopes costs money | Verified restricted scopes would add an annual assessment fee | V-12 (Phase 5) |
 | **OQ-25** voice audio to Azure | Allow with opt-in after the terms review | Allow; disable voice; self-hosted `whisper.cpp` later | Allow after the terms review | Voice convenience vs unsanitisable audio reaching a provider (R-24) | Azure STT free tier ≈ 5 h/month, then metered | Terms review (S-05), V-14 |
-| **OQ-26** release floors | Floors in QE §5.6, checked on the lower confidence bound | Approve; change values; postpone floors | Approve | Prevents a weak baseline from becoming the production bar; may delay go-live if quality is low | Labelling effort (A-13) | Phase 6 dataset sizes (QE §5.5) |
+| **OQ-26** release floors – **DECIDED 2026-12-10** | Floors in QE §5.6, checked on the lower confidence bound | Approve; change values; postpone floors | Approve | Prevents a weak baseline from becoming the production bar; may delay go-live if quality is low | Labelling effort (A-13) | Phase 6 dataset sizes (QE §5.5) |
 
 ## 2. Assumptions
 
@@ -113,8 +113,8 @@ The revised roadmap (sequential phases, ≈ 28 weeks plus ≈ 4 weeks contingenc
 | ADR-013 ap-south-1 | **Approved by PO (2026-12-09)** via OQ-07, subject to independent review |
 | ADR-014 tenant-ready pooled model | **Approved by PO (2026-12-09)** via OQ-01, subject to independent review |
 | ADR-015 OpenTofu | **Approved by PO (2026-12-09)**, subject to independent review |
-| ADR-001, 002, 004, 005, 006, 008, 009, 011, 012 | Proposed – for formal approval at the architecture review |
-| ADR-016 Origin protection | **PROPOSED / PENDING PO APPROVAL** (Round 1, F-04) |
+| ADR-001, 002, 004, 005, 006, 008, 009, 011, 012 | **Accepted 2026-12-10** with the documentary architecture approval ([Approval Record](JARVIS_Architecture_Approval_Record.md)) |
+| ADR-016 Origin protection | **Approved by PO 2026-12-10** (Round 1, F-04) |
 | ADR-017 DR region | **PROPOSED / PENDING PO APPROVAL** – OQ-17 (Round 1, F-09) |
 | ADR-018 Per-user OAuth credential storage | **PROPOSED / PENDING PO APPROVAL** – OQ-22 (Round 1, F-14) |
 

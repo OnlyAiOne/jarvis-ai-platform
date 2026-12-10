@@ -1,7 +1,7 @@
 # JARVIS – Enterprise Personal AI Operating System
 
-> **Status: Architecture phase only. No application code yet.**
-> Development starts only after the Product Owner formally approves the architecture.
+> **Status: Architecture approved with conditions by the Product Owner on 2026-12-10** ([Approval Record](docs/architecture/JARVIS_Architecture_Approval_Record.md)). No application code yet.
+> Phase 1 starts after its prerequisites (provider terms review, remaining price checks, AWS accounts).
 
 JARVIS is an AI operating system that works as a personal digital workforce. Users get one interface and work with several specialist AI agents through it:
 
@@ -37,12 +37,13 @@ The planned layout for the application (created only after approval) is in
 | 7 | [Security Architecture](docs/architecture/JARVIS_Security_Architecture.md) | AuthN/Z, encryption, audit, prompt injection, approvals |
 | 8 | [Deployment Architecture](docs/architecture/JARVIS_Deployment_Architecture.md) | AWS, CI/CD, DR, cost model |
 | 9 | [Quality Engineering Strategy](docs/architecture/JARVIS_Quality_Engineering_Strategy.md) | Testing, LLM evals, quality gates, metrics |
-| 10 | [Architecture Decision Records](docs/architecture/JARVIS_Architecture_Decision_Records.md) | 18 ADRs: 6 approved by the PO (2026-12-09), 12 *Proposed*; ADR-016…018 PROPOSED / PENDING PO APPROVAL |
+| 10 | [Architecture Decision Records](docs/architecture/JARVIS_Architecture_Decision_Records.md) | 18 ADRs: 6 approved 2026-12-09; ADR-016 approved and 9 accepted 2026-12-10; ADR-017, 018 PROPOSED / PENDING PO APPROVAL |
 | 11 | [Implementation Roadmap](docs/architecture/JARVIS_Implementation_Roadmap.md) | Phases mapped to Jira JARVIS-1 … JARVIS-49 |
 | 12 | [Open Questions & Assumptions](docs/architecture/JARVIS_Open_Questions_and_Assumptions.md) | PO decisions (OQ-01…16 answered 2026-12-09; OQ-17…26 open), risks, technical validation register V-01…V-14, self-review |
 | 13 | [Remediation Traceability](docs/architecture/JARVIS_Architecture_Remediation_Traceability.md) | Round 1 review findings F-01…F-14 and gaps G-1…G-9 traced to changes (historical) |
 | 14 | [Remediation Traceability – Round 3 pack](docs/architecture/JARVIS_Architecture_Remediation_Traceability_R3.md) | Every F-, G- and Round 2 R2-01…R2-11 item with evidence, status and validation |
 | 15 | [Round 3 Review Summary](docs/architecture/JARVIS_Round3_Architecture_Review_Summary.md) | Changes, cost and QE corrections, pending PO decisions and validations, residual risks, consistency checks. **Not approved** |
+| 16 | [Architecture Approval Record](docs/architecture/JARVIS_Architecture_Approval_Record.md) | PO approval with conditions (2026-12-10), decisions, pending items, conditions |
 
 ## Governance
 

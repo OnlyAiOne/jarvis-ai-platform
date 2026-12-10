@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.5 – Round 3 review remediation (R3-01, R3-02, R3-06, R3-08); 0.4 – Round 2 review remediation (R2-01, R2-02, R2-03, R2-06); Round 1: F-01, F-02, F-09, F-12, F-14 |
-| Status | Proposed – not approved |
+| Version | 1.0 – Approved architecture baseline (PO, 2026-12-10); 0.5 – Round 3 review remediation (R3-01, R3-02, R3-06, R3-08); 0.4 – Round 2 review remediation (R2-01, R2-02, R2-03, R2-06); Round 1: F-01, F-02, F-09, F-12, F-14 |
+| Status | **Approved with conditions** by the PO on 2026-12-10 (documentary approval, level 1; [Approval Record](JARVIS_Architecture_Approval_Record.md)). Conditions, pending decisions and technical validations apply |
 | Jira | JARVIS-15, JARVIS-20, JARVIS-29…31 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
 
@@ -76,7 +76,7 @@ A statistical recall score cannot prove that Restricted data is *never* sent to 
 | Group | Examples | Detection | Requirement | Kind of assurance |
 |---|---|---|---|---|
 | **D – deterministic identifiers and secrets** | Payment card numbers (Luhn check); Aadhaar numbers (12 digits, Verhoeff check); PAN; IFSC code next to an account number; Indian mobile numbers in contact fields; API keys and tokens with a known prefix or format (AWS access keys, GitHub, Google, Anthropic and OpenAI keys, JWTs, PEM private keys); credentials in connection strings and in `password=` / `secret:` key–value pairs | Deterministic code: regular expressions, checksums and key–value rules. Versioned as `sanitiser_version` | **100 % detection and redaction of every sample in the deterministic test corpus, in every channel listed below.** Any miss blocks the release ([QE §5.5](JARVIS_Quality_Engineering_Strategy.md#55-staged-datasets-evaluation-tiers-and-statistical-confidence-f-10)). Property-based tests also generate valid values in each format | **Guaranteed code behaviour for the specified formats.** Not guaranteed for values outside these formats: split across lines, spelled out in words, inside an image the OCR cannot read, or deliberately obfuscated |
-| **C – contextual sensitive content** | Health information in free text; bank details without a standard format; passwords described in prose; personal details inside a narrative | Rules plus the small classification model, which only sees text already redacted for group D | Recall on the contextual test corpus is a **measured quality target**: proposed ≥ 0.95, **pending PO approval (OQ-26)** | **Statistical, not guaranteed.** A missed item stays inside the Confidential path, which goes only to the providers approved under OQ-05 |
+| **C – contextual sensitive content** | Health information in free text; bank details without a standard format; passwords described in prose; personal details inside a narrative | Rules plus the small classification model, which only sees text already redacted for group D | Recall on the contextual test corpus is a **measured quality target**: **≥ 0.95, approved by the PO on 2026-12-10 (OQ-26)** | **Statistical, not guaranteed.** A missed item stays inside the Confidential path, which goes only to the providers approved under OQ-05 |
 
 **Fail-closed rules.**
 
@@ -112,7 +112,7 @@ A statistical recall score cannot prove that Restricted data is *never* sent to 
 **Summary of the assurance.**
 
 - **Guaranteed by design and tested every release:** every **text** model call passes the sanitiser and the final re-scan; group D formats are always redacted; errors and uncertainty fail closed; the class can only go up.
-- **Measured, not guaranteed:** detection of group C content and of group D values in unusual forms. The recall target is proposed in OQ-26 and measured in V-04.
+- **Measured, not guaranteed:** detection of group C content and of group D values in unusual forms. The recall target (≥ 0.95) was approved in OQ-26 and is measured in V-04.
 - **Not claimed:** that no Restricted data can ever reach a provider, or that raw audio is sanitised before it is transmitted. The residual risks are recorded as R-23 (contextual misses) and R-24 (raw audio).
 
 ## 3. Logical data model

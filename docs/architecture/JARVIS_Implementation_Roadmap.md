@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.6 – Round 4 corrections (R4-01 Phase 1 isolation gate, R4-02 S-10 mapping); 0.5 – Round 3 review remediation (R3-09, R3-10); 0.4 – Round 2 review remediation (R2-04, R2-07, R2-08); Round 1: F-11, gap 9 |
-| Status | Proposed – not approved. PO answered OQ-01…16 on 2026-12-09; questions OQ-17…26 are open (PENDING PO APPROVAL); development starts only after formal architecture approval |
+| Version | 1.0 – Approved architecture baseline (PO, 2026-12-10); 0.6 – Round 4 corrections (R4-01 Phase 1 isolation gate, R4-02 S-10 mapping); 0.5 – Round 3 review remediation (R3-09, R3-10); 0.4 – Round 2 review remediation (R2-04, R2-07, R2-08); Round 1: F-11, gap 9 |
+| Status | **Approved with conditions** by the PO on 2026-12-10 (documentary approval, level 1; [Approval Record](JARVIS_Architecture_Approval_Record.md)). Conditions, pending decisions and technical validations apply. OQ-18 and OQ-26 decided 2026-12-10; OQ-17 and OQ-19…25 pending before their phases. Phase 1 starts after its prerequisites (S-05 terms review, remaining V-07 price checks, AWS accounts) |
 | Jira | Project `JARVIS`: Epics JARVIS-1…10, Stories JARVIS-11…49 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
 
@@ -66,7 +66,7 @@ Durations are for one developer with AI assistance and will be re-estimated by J
 | Development activities | None (by instruction) |
 | Testing activities | QE review of the strategy; ChatGPT consistency review |
 | Deliverables | 12 architecture documents plus the remediation traceability and review summaries; ADRs moved to Accepted/Rejected; answers to OQ-01…16 (**done 2026-12-09**); decisions or a schedule for OQ-17…26; validation register with owner roles (Open Questions §6) |
-| Exit criteria | **Documentary architecture approval** (level 1 in Open Questions §6.1) by the PO after the independent review, recorded in JARVIS-17. Open questions needed before Phase 1–2 decided (OQ-18, OQ-26); the others scheduled to the phase in their "Needed before" column. ADR statuses updated. Technical validations are **conditions** of this approval, not prerequisites |
+| Exit criteria | **Met on 2026-12-10:** the PO approved the architecture with conditions ([Approval Record](JARVIS_Architecture_Approval_Record.md)); recording in JARVIS-17 awaits the PO's permission. **Documentary architecture approval** (level 1 in Open Questions §6.1) by the PO after the independent review, recorded in JARVIS-17. Open questions needed before Phase 1–2 decided (OQ-18, OQ-26); the others scheduled to the phase in their "Needed before" column. ADR statuses updated. Technical validations are **conditions** of this approval, not prerequisites |
 | Risks | Decision delays; scope expansion during review |
 
 ### Phase 1 – Platform foundation (Epics JARVIS-2, JARVIS-8 partial, JARVIS-10 partial, JARVIS-9 partial)
@@ -167,7 +167,7 @@ Owners, procedures, acceptance criteria and evidence for each validation are in 
 | Phase | Implementation gates (must pass before the dependent build work) | PO decisions needed | Production gates checked again in Phase 6 |
 |---|---|---|---|
 | 1 | V-01 (LangGraph durability), V-03 (VPC origin), V-07 remaining price checks (before AWS resources are created), V-09 (state encryption), V-13 (pg-boss split roles) | – | – |
-| 2 | V-04 first run, V-06 (capability entries), V-11 starts | OQ-18 (AI budget), OQ-26 (release floors) | V-04 |
+| 2 | V-04 first run, V-06 (capability entries), V-11 starts | OQ-18 (AI budget), OQ-26 (release floors) – both decided 2026-12-10 | V-04 |
 | 3 | V-02 (RLS + vector search), V-05 (provider web tools), V-10 (ingestion sandbox) | – | V-02, V-10 |
 | 4 | – (the write-path QE gate is the Phase 4 exit criterion) | – | – |
 | 5 | V-12 (Google OAuth), V-14 (Azure Speech) | OQ-22, OQ-23, OQ-24, OQ-25 | – |

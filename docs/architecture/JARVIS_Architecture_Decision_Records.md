@@ -2,30 +2,30 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.5 – Round 3 review remediation (R3-06 wording of the ADR-014 clarification); 0.4 – Round 2 review remediation |
+| Version | 1.0 – Approved architecture baseline (PO, 2026-12-10); 0.5 – Round 3 review remediation (R3-06 wording of the ADR-014 clarification); 0.4 – Round 2 review remediation |
 | Jira | JARVIS-17 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
 
-Six ADRs were **approved by the Product Owner on 2026-12-09** (subject to independent review). The Round 1 review did **not** change any approved decision. It added **implementation conditions** to ADR-003 and ADR-014 and **scope notes** to ADR-010 and ADR-013, and three new ADRs (016–018) were proposed. All three are `Proposed` and need PO decisions. The rest remain `Proposed` until the formal architecture review. **Round 2 (2026-12-10):** no approved ADR was changed. ADR-008 and ADR-014 received a clarification about the job queue, which is outside RLS (R2-01); ADR-004's cost figures were updated (R2-11); ADR-016, 017 and 018 received full decision briefs and remain **PROPOSED / PENDING PO APPROVAL**. Only the Product Owner can move an ADR to `Accepted` or `Rejected`. After approval, each ADR moves into its own file under `docs/adr/`.
+**Architecture approved with conditions on 2026-12-10** ([Approval Record](JARVIS_Architecture_Approval_Record.md)): ADR-001…016 are now approved or accepted; ADR-017 and ADR-018 remain PROPOSED / PENDING PO APPROVAL. Six ADRs were **approved by the Product Owner on 2026-12-09** (subject to independent review). The Round 1 review did **not** change any approved decision. It added **implementation conditions** to ADR-003 and ADR-014 and **scope notes** to ADR-010 and ADR-013, and three new ADRs (016–018) were proposed. All three are `Proposed` and need PO decisions. The rest remain `Proposed` until the formal architecture review. **Round 2 (2026-12-10):** no approved ADR was changed. ADR-008 and ADR-014 received a clarification about the job queue, which is outside RLS (R2-01); ADR-004's cost figures were updated (R2-11); ADR-016, 017 and 018 received full decision briefs and remain **PROPOSED / PENDING PO APPROVAL**. Only the Product Owner can move an ADR to `Accepted` or `Rejected`. After approval, each ADR moves into its own file under `docs/adr/`.
 
 | ADR | Title | Status |
 |---|---|---|
-| ADR-001 | Modular monolith vs microservices | Proposed |
-| ADR-002 | NestJS (TypeScript) vs Python backend | Proposed |
+| ADR-001 | Modular monolith vs microservices | **Accepted 2026-12-10** (architecture approval) |
+| ADR-002 | NestJS (TypeScript) vs Python backend | **Accepted 2026-12-10** (architecture approval) |
 | ADR-003 | OpenAI Agents SDK vs CrewAI vs LangGraph | **Approved by PO 2026-12-09** |
-| ADR-004 | Single-model vs multi-model architecture | Proposed |
-| ADR-005 | PostgreSQL pgvector vs separate vector database | Proposed |
-| ADR-006 | ECS Fargate vs Kubernetes | Proposed |
+| ADR-004 | Single-model vs multi-model architecture | **Accepted 2026-12-10** (architecture approval) |
+| ADR-005 | PostgreSQL pgvector vs separate vector database | **Accepted 2026-12-10** (architecture approval) |
+| ADR-006 | ECS Fargate vs Kubernetes | **Accepted 2026-12-10** (architecture approval) |
 | ADR-007 | n8n vs custom workflow engine | **Approved by PO 2026-12-09** |
-| ADR-008 | Job queue: pg-boss vs SQS vs BullMQ/Redis | Proposed |
-| ADR-009 | Identity provider: Cognito vs Keycloak | Proposed |
+| ADR-008 | Job queue: pg-boss vs SQS vs BullMQ/Redis | **Accepted 2026-12-10** (architecture approval) |
+| ADR-009 | Identity provider: Cognito vs Keycloak | **Accepted 2026-12-10** (architecture approval) |
 | ADR-010 | Secrets: SSM Parameter Store vs Secrets Manager | **Approved by PO 2026-12-09** |
-| ADR-011 | LLM observability: own tables + OTel vs Langfuse vs LangSmith | Proposed |
-| ADR-012 | Cloud vs self-hosted models (hybrid AI) | Proposed |
+| ADR-011 | LLM observability: own tables + OTel vs Langfuse vs LangSmith | **Accepted 2026-12-10** (architecture approval) |
+| ADR-012 | Cloud vs self-hosted models (hybrid AI) | **Accepted 2026-12-10** (architecture approval) |
 | ADR-013 | AWS region and data residency | **Approved by PO 2026-12-09** |
 | ADR-014 | Tenancy model for future commercialisation | **Approved by PO 2026-12-09** |
 | ADR-015 | Infrastructure as Code: OpenTofu vs Terraform vs CDK | **Approved by PO 2026-12-09** |
-| ADR-016 | Origin protection: CloudFront VPC origin vs prefix list + secret header | **PROPOSED / PENDING PO APPROVAL** (Round 1, F-04) |
+| ADR-016 | Origin protection: CloudFront VPC origin vs prefix list + secret header | **Approved by PO 2026-12-10** (Round 1, F-04) |
 | ADR-017 | Disaster-recovery region: ap-south-2 vs ap-southeast-1 | **PROPOSED / PENDING PO APPROVAL** – OQ-17 (Round 1, F-09) |
 | ADR-018 | Storage of per-user OAuth credentials | **PROPOSED / PENDING PO APPROVAL** – OQ-22 (Round 1, F-14) |
 
@@ -49,7 +49,7 @@ Six ADRs were **approved by the Product Owner on 2026-12-09** (subject to indepe
 
 **Recommendation.** **B.** Split a module into a service only when a measured trigger occurs: independent scaling needs (e.g. ingestion CPU), a different runtime (Python eval sidecar), or a security boundary (e.g. sandboxed code execution, which already runs as a separate container).
 
-**Status:** Proposed.
+**Status:** Accepted on 2026-12-10 as part of the PO's documentary architecture approval ([Approval Record](JARVIS_Architecture_Approval_Record.md)).
 
 ---
 
@@ -69,7 +69,7 @@ Six ADRs were **approved by the Product Owner on 2026-12-09** (subject to indepe
 
 **Recommendation.** **A.** Python is allowed only as an **optional offline evaluation sidecar** (Ragas/garak) in CI or staging, never in the request path.
 
-**Status:** Proposed.
+**Status:** Accepted on 2026-12-10 as part of the PO's documentary architecture approval ([Approval Record](JARVIS_Architecture_Approval_Record.md)).
 
 ---
 
@@ -117,7 +117,7 @@ Six ADRs were **approved by the Product Owner on 2026-12-09** (subject to indepe
 
 **Recommendation.** **B**, with Anthropic Claude as the primary provider (Haiku 5.5 / Sonnet 5.5 / Opus 5.5 routes) and OpenAI as the fallback. Model IDs live in configuration. Every route change passes the eval gate. Providers are not fully interchangeable: routes declare required capabilities, and provider-specific features need adapters with defined fallbacks ([Integration §7.1](JARVIS_Integration_Architecture.md#71-provider-capability-matrix-and-conformance-f-13)).
 
-**Status:** Proposed.
+**Status:** Accepted on 2026-12-10 as part of the PO's documentary architecture approval ([Approval Record](JARVIS_Architecture_Approval_Record.md)).
 
 ---
 
@@ -138,7 +138,7 @@ Six ADRs were **approved by the Product Owner on 2026-12-09** (subject to indepe
 
 **Recommendation.** **A.** Re-evaluate when chunks exceed ~5–10 M, retrieval p95 exceeds 300 ms after tuning, or vector workload starves OLTP. Option C would be the first alternative.
 
-**Status:** Proposed.
+**Status:** Accepted on 2026-12-10 as part of the PO's documentary architecture approval ([Approval Record](JARVIS_Architecture_Approval_Record.md)).
 
 ---
 
@@ -160,7 +160,7 @@ Six ADRs were **approved by the Product Owner on 2026-12-09** (subject to indepe
 
 **Recommendation.** **A.** Containers stay OCI-standard and configuration stays 12-factor, so moving to Kubernetes later (e.g. for a commercial on-prem offering) is a deployment change, not a rewrite.
 
-**Status:** Proposed.
+**Status:** Accepted on 2026-12-10 as part of the PO's documentary architecture approval ([Approval Record](JARVIS_Architecture_Approval_Record.md)).
 
 ---
 
@@ -201,7 +201,7 @@ Six ADRs were **approved by the Product Owner on 2026-12-09** (subject to indepe
 
 **Recommendation.** **A.** Revisit (B) if job throughput or DB load becomes a bottleneck.
 
-**Status:** Proposed.
+**Status:** Accepted on 2026-12-10 as part of the PO's documentary architecture approval ([Approval Record](JARVIS_Architecture_Approval_Record.md)).
 
 ---
 
@@ -217,7 +217,7 @@ Six ADRs were **approved by the Product Owner on 2026-12-09** (subject to indepe
 
 **Recommendation.** **A**, behind standard OIDC so a later move to Keycloak is possible.
 
-**Status:** Proposed.
+**Status:** Accepted on 2026-12-10 as part of the PO's documentary architecture approval ([Approval Record](JARVIS_Architecture_Approval_Record.md)).
 
 ---
 
@@ -247,7 +247,7 @@ Six ADRs were **approved by the Product Owner on 2026-12-09** (subject to indepe
 
 **Recommendation.** **A** for Release 1. Revisit B when debugging needs exceed the inspector.
 
-**Status:** Proposed.
+**Status:** Accepted on 2026-12-10 as part of the PO's documentary architecture approval ([Approval Record](JARVIS_Architecture_Approval_Record.md)).
 
 ---
 
@@ -265,7 +265,7 @@ Six ADRs were **approved by the Product Owner on 2026-12-09** (subject to indepe
 
 **Recommendation.** **C**, with re-evaluation triggers (Deployment §10.2).
 
-**Status:** Proposed.
+**Status:** Accepted on 2026-12-10 as part of the PO's documentary architecture approval ([Approval Record](JARVIS_Architecture_Approval_Record.md)).
 
 ---
 
@@ -343,7 +343,7 @@ Note: LLM API calls to Anthropic/OpenAI may be processed outside India regardles
 
 **Dependencies and validation.** V-03 (Phase 1, before the staging edge is built).
 
-**Decision status:** **PROPOSED / PENDING PO APPROVAL** (decided at formal architecture approval; no separate open question). Not approved.
+**Decision status:** **Approved by the PO on 2026-12-10** at the documentary architecture approval: option A (CloudFront VPC origin to an internal ALB), fallback B. Implementation gate: V-03.
 
 ---
 

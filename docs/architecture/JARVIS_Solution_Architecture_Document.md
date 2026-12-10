@@ -3,9 +3,9 @@
 | Field | Value |
 |---|---|
 | Document | JARVIS_Solution_Architecture_Document.md |
-| Version | 0.5 – Round 3 review remediation (R3-01, R3-02, R3-04, R3-09); 0.4 – Round 2 review remediation (R2-01…R2-11); Round 1: F-01…F-14 |
+| Version | 1.0 – Approved architecture baseline (PO, 2026-12-10); 0.5 – Round 3 review remediation (R3-01, R3-02, R3-04, R3-09); 0.4 – Round 2 review remediation (R2-01…R2-11); Round 1: F-01…F-14 |
 | Date | 2026-12-10 |
-| Status | **Proposed – not approved.** OQ-01…16 answered and 6 ADRs approved by the PO; Round 1 and Round 2 findings remediated (see the [Round 3 traceability matrix](JARVIS_Architecture_Remediation_Traceability_R3.md)); questions OQ-17…26 open (PENDING PO APPROVAL); awaiting the independent Round 3 review and formal approval. **Not approved** |
+| Status | **Approved with conditions** by the PO on 2026-12-10 (documentary approval, level 1; [Approval Record](JARVIS_Architecture_Approval_Record.md)). Conditions, pending decisions and technical validations apply. OQ-01…16 answered and ADR-001…016 approved or accepted; ADR-017/018 and OQ-17, OQ-19…25 remain PENDING PO APPROVAL. Review history: [traceability matrix](JARVIS_Architecture_Remediation_Traceability_R3.md) |
 | Author | Claude (Chief Solution Architect) |
 | Reviewers | Product Owner (approver), ChatGPT (independent architecture & QE review) |
 | Jira | Epic JARVIS-1, Stories JARVIS-11, JARVIS-13, JARVIS-17 |
@@ -30,7 +30,7 @@ The proposed architecture:
 
 Indicative run cost: **≈ US$5–10/month dev, ≈ $35–45 staging, ≈ $116–148 production infrastructure for the lean restricted pilot** (≈ $125–159 with WAF; ≈ $189–235 for the full configuration later, before taxes), plus **AI usage capped at $150/month** in production, which covers ≈ 120–125 requests/day. See §11 and [Deployment §8](JARVIS_Deployment_Architecture.md#8-aws-and-ai-monthly-cost-model-f-05-f-06).
 
-On 2026-12-09 the Product Owner answered all 16 open questions and approved ADR-003, 007, 010, 013, 014 and 015, subject to independent review. The other ADRs stay **Proposed** until the formal architecture review ([ADRs](JARVIS_Architecture_Decision_Records.md), [decisions](JARVIS_Open_Questions_and_Assumptions.md)).
+**On 2026-12-10 the Product Owner approved the architecture with conditions** ([Approval Record](JARVIS_Architecture_Approval_Record.md)): the remaining core ADRs were accepted, ADR-016 was approved, and OQ-18 and OQ-26 were decided. Earlier, on 2026-12-09, the Product Owner answered all 16 open questions and approved ADR-003, 007, 010, 013, 014 and 015, subject to independent review. Until the 2026-12-10 approval, the other ADRs stayed **Proposed** until the formal architecture review ([ADRs](JARVIS_Architecture_Decision_Records.md), [decisions](JARVIS_Open_Questions_and_Assumptions.md)).
 
 ---
 
@@ -101,9 +101,9 @@ IDs are referenced by the QE strategy and the roadmap.
 | NFR-10 | Provider independence | For the **portable core** (streaming, tool calling, strict structured output), switching a model route between providers needs only configuration. Provider-specific capabilities (server-side web search, native citations, explicit caching) are declared per route and need an adapter with a defined fallback. Every adapter passes the conformance suite | Conformance tests + provider matrix evals ([Integration §7.1](JARVIS_Integration_Architecture.md#71-provider-capability-matrix-and-conformance-f-13)) |
 | NFR-11 | Maintainability | Module boundaries enforced by lint rules; ≥ 80 % unit coverage on domain logic | CI |
 | NFR-12 | Observability | Every request has a trace ID that links UI → API → agent steps → model/tool calls | Trace sampling |
-| NFR-13 | AI quality | **Development targets:** routing accuracy ≥ 95 %, RAG faithfulness ≥ 0.90, citation precision ≥ 0.95 on golden sets. **Go-live and every production release:** the PO-approved release floors, checked on the lower 95 % confidence bound with repeated runs (proposed floors pending OQ-26, [QE §5.6](JARVIS_Quality_Engineering_Strategy.md#56-development-targets-versus-production-release-floors-r2-07)) | Eval pipeline |
+| NFR-13 | AI quality | **Development targets:** routing accuracy ≥ 95 %, RAG faithfulness ≥ 0.90, citation precision ≥ 0.95 on golden sets. **Go-live and every production release:** the PO-approved release floors, checked on the lower 95 % confidence bound with repeated runs (floors approved by the PO on 2026-12-10, OQ-26, [QE §5.6](JARVIS_Quality_Engineering_Strategy.md#56-development-targets-versus-production-release-floors-r2-07)) | Eval pipeline |
 | NFR-14 | Accessibility | WCAG 2.2 AA for the web UI | axe-core in Playwright |
-| NFR-15 | Privacy | **Policy objective (OQ-05):** Restricted data is redacted before storage and before any text model call. **Technically guaranteed** only for the deterministic formats (group D) on text model requests: 100 % on the test corpus in every channel, a final re-scan in the Model Gateway, fail-closed on errors and uncertainty. **Measured, not guaranteed** for contextual content (group C), with a recall target pending OQ-26 (residual risk R-23). **Raw voice audio is outside the text boundary:** it would reach the speech provider unsanitised, so voice is disabled for Release 1 pending OQ-25 and V-14 (R-24) | Deterministic-corpus gate, contextual recall, bypass tests ([Data §2.2](JARVIS_Data_Architecture.md#22-restricted-data-what-is-guaranteed-and-what-is-measured-r2-02)) |
+| NFR-15 | Privacy | **Policy objective (OQ-05):** Restricted data is redacted before storage and before any text model call. **Technically guaranteed** only for the deterministic formats (group D) on text model requests: 100 % on the test corpus in every channel, a final re-scan in the Model Gateway, fail-closed on errors and uncertainty. **Measured, not guaranteed** for contextual content (group C), with a recall target of ≥ 0.95 approved in OQ-26 (residual risk R-23). **Raw voice audio is outside the text boundary:** it would reach the speech provider unsanitised, so voice is disabled for Release 1 pending OQ-25 and V-14 (R-24) | Deterministic-corpus gate, contextual recall, bypass tests ([Data §2.2](JARVIS_Data_Architecture.md#22-restricted-data-what-is-guaranteed-and-what-is-measured-r2-02)) |
 
 ---
 
@@ -250,7 +250,7 @@ Licence classes: **OSS** = OSI open source, **SA** = source-available (restricti
 | Auth | Amazon Cognito (OIDC) behind an `IdentityProvider` port | MCS | Kept (Keycloak = fallback) | ADR-009 |
 | Secrets | SSM Parameter Store (SecureString) + Secrets Manager only for rotated DB credentials | MCS | Changed (cost) | ADR-010 |
 | Compute | ECS Fargate, ARM64 (Graviton) | MCS | Kept | ADR-006 |
-| Edge | CloudFront + AWS WAF; internal ALB via CloudFront VPC origin (ADR-016, Proposed) | MCS | Added | – |
+| Edge | CloudFront + AWS WAF; internal ALB via CloudFront VPC origin (ADR-016, approved 2026-12-10) | MCS | Added | – |
 | Observability | OpenTelemetry → CloudWatch (logs, metrics, X-Ray traces); LLM traces in PostgreSQL | OSS + MCS | Extended | ADR-011 |
 | Integrations | Jira Cloud REST, GitHub App, MCP TypeScript SDK | COM / OSS | Kept | – |
 | IaC | **OpenTofu** | OSS (MPL-2.0) | Added (not Terraform BUSL) | ADR-015 |
@@ -261,7 +261,7 @@ Licence classes: **OSS** = OSI open source, **SA** = source-available (restricti
 
 ## 9. Key architectural decisions (summary)
 
-ADR-003, 007, 010, 013, 014 and 015 were **approved by the PO on 2026-12-09** (subject to independent review). The rest are **Proposed**. Details and alternatives are in the [ADR document](JARVIS_Architecture_Decision_Records.md).
+ADR-003, 007, 010, 013, 014 and 015 were **approved by the PO on 2026-12-09** (subject to independent review). On 2026-12-10, with the architecture approval, ADR-001, 002, 004, 005, 006, 008, 009, 011 and 012 were **accepted** and ADR-016 was **approved**; ADR-017 and ADR-018 remain proposed. Details and alternatives are in the [ADR document](JARVIS_Architecture_Decision_Records.md).
 
 | ADR | Decision (proposed) | Main reason |
 |---|---|---|
@@ -280,7 +280,7 @@ ADR-003, 007, 010, 013, 014 and 015 were **approved by the PO on 2026-12-09** (s
 | ADR-013 | AWS region ap-south-1 (Mumbai); region-loss RPO 24 h (PO-approved) | Proximity, India DPDP Act alignment |
 | ADR-014 | Pooled multi-tenancy readiness: `tenant_id` + RLS from day one, one tenant at launch | Commercialisation option without complexity now |
 | ADR-015 | OpenTofu for IaC | OSI licence, Terraform-compatible |
-| ADR-016 *(PROPOSED / PENDING PO APPROVAL)* | Internal ALB behind CloudFront VPC origin; fallback prefix list + secret header | Prevents bypassing CloudFront and WAF |
+| ADR-016 *(Approved by PO 2026-12-10)* | Internal ALB behind CloudFront VPC origin; fallback prefix list + secret header | Prevents bypassing CloudFront and WAF |
 | ADR-017 *(PROPOSED / PENDING PO APPROVAL, OQ-17)* | DR region ap-south-2, subject to service validation | Keeps backups in India |
 | ADR-018 *(PROPOSED / PENDING PO APPROVAL, OQ-22)* | Per-user OAuth tokens envelope-encrypted in the DB | Per-user isolation and revocation |
 
@@ -312,7 +312,7 @@ ADR-003, 007, 010, 013, 014 and 015 were **approved by the PO on 2026-12-09** (s
 | Environment | Infrastructure (indicative) | LLM usage (indicative) |
 |---|---|---|
 | Development | $5–10 / month (mostly local Docker; Ollama for free local models) | $10–30 (hard cap) |
-| Staging | $35–45 / month (runs ~8 h/day on weekdays) | $20–100 under the proposed $100 cap (OQ-18); capped total ≈ $55–145. Uncapped evaluation demand at full dataset size would be $80–140 (total up to ≈ $185) |
+| Staging | $35–45 / month (runs ~8 h/day on weekdays) | $20–100 under the $100 staging cap (OQ-18, decided 2026-12-10); capped total ≈ $55–145. Uncapped evaluation demand at full dataset size would be $80–140 (total up to ≈ $185) |
 | Production (MVP, ≤ 10 users) | **Lean restricted pilot ≈ $116–148 / month** (PO decision OQ-15; ≈ $125–159 if WAF is added, OQ-19); full configuration ≈ $189–235 later, within NFR-09 | ≈ $122 at 100 requests/day; **$150/month hard cap** (OQ-14) covers ≈ 120–125 requests/day; 300/day would cost ≈ $360 (OQ-18) |
 
 The main AWS lines use **Mumbai list prices from the AWS price list published 2026-11-25**, and model prices come from Anthropic's pricing page (read 2026-12-10). The remaining lines are checked in validation V-07 before AWS resources are created. Figures exclude taxes. Model prices come from the providers' published per-token rates. AWS infrastructure and AI usage have **separate budgets**. See [Deployment §8](JARVIS_Deployment_Architecture.md#8-aws-and-ai-monthly-cost-model-f-05-f-06) for line items, the AI call-mix model, budget enforcement, assumptions and the comparison with self-hosted models.
