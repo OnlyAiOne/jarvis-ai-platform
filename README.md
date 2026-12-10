@@ -37,10 +37,12 @@ The planned layout for the application (created only after approval) is in
 | 7 | [Security Architecture](docs/architecture/JARVIS_Security_Architecture.md) | AuthN/Z, encryption, audit, prompt injection, approvals |
 | 8 | [Deployment Architecture](docs/architecture/JARVIS_Deployment_Architecture.md) | AWS, CI/CD, DR, cost model |
 | 9 | [Quality Engineering Strategy](docs/architecture/JARVIS_Quality_Engineering_Strategy.md) | Testing, LLM evals, quality gates, metrics |
-| 10 | [Architecture Decision Records](docs/architecture/JARVIS_Architecture_Decision_Records.md) | 18 ADRs: 6 approved by the PO (2026-12-09), 12 *Proposed* (3 new after the Round 1 review) |
+| 10 | [Architecture Decision Records](docs/architecture/JARVIS_Architecture_Decision_Records.md) | 18 ADRs: 6 approved by the PO (2026-12-09), 12 *Proposed*; ADR-016…018 PROPOSED / PENDING PO APPROVAL |
 | 11 | [Implementation Roadmap](docs/architecture/JARVIS_Implementation_Roadmap.md) | Phases mapped to Jira JARVIS-1 … JARVIS-49 |
-| 12 | [Open Questions & Assumptions](docs/architecture/JARVIS_Open_Questions_and_Assumptions.md) | PO decisions (OQ-01…16 answered 2026-12-09; OQ-17…22 open), risks, technical validations, self-review |
-| 13 | [Remediation Traceability](docs/architecture/JARVIS_Architecture_Remediation_Traceability.md) | Round 1 review findings F-01…F-14 and gaps G-1…G-9 traced to changes |
+| 12 | [Open Questions & Assumptions](docs/architecture/JARVIS_Open_Questions_and_Assumptions.md) | PO decisions (OQ-01…16 answered 2026-12-09; OQ-17…26 open), risks, technical validation register V-01…V-14, self-review |
+| 13 | [Remediation Traceability](docs/architecture/JARVIS_Architecture_Remediation_Traceability.md) | Round 1 review findings F-01…F-14 and gaps G-1…G-9 traced to changes (historical) |
+| 14 | [Remediation Traceability – Round 3 pack](docs/architecture/JARVIS_Architecture_Remediation_Traceability_R3.md) | Every F-, G- and Round 2 R2-01…R2-11 item with evidence, status and validation |
+| 15 | [Round 3 Review Summary](docs/architecture/JARVIS_Round3_Architecture_Review_Summary.md) | Changes, cost and QE corrections, pending PO decisions and validations, residual risks, consistency checks. **Not approved** |
 
 ## Governance
 

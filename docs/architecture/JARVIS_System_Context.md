@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.3 – Round 1 review remediation (F-04 trust boundary) |
+| Version | 0.4 – Round 2 review remediation (R2-04, R2-10; queue role in TB-3 → TB-5); Round 1: F-04 trust boundary |
 | Status | Proposed – not approved |
 | Jira | JARVIS-12 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
@@ -66,7 +66,7 @@ flowchart TB
     JARVIS -->|"read issues, create/update with approval"| JIRA
     JARVIS -->|"read repos, PRs, CI; comments with approval"| GH
     JARVIS -->|"tool calls via gateway"| MCPS
-    JARVIS -->|"read calendar/mail; drafts only"| GWS
+    JARVIS -->|"read-only: calendar, mail, sheets, drive"| GWS
     JARVIS -->|"read reports"| AMZ
     JARVIS -->|"read operational data"| CB
     JARVIS -->|"signed webhooks"| N8N
@@ -117,7 +117,7 @@ flowchart LR
         U["Browser"]
     end
     subgraph TB2["TB-2 AWS edge"]
-        E["CloudFront + WAF"]
+        E["CloudFront<br/>+ WAF: target production;<br/>lean pilot pending OQ-19"]
     end
     subgraph TB3["TB-3 JARVIS application VPC"]
         A["API / Worker"]
@@ -142,11 +142,11 @@ flowchart LR
 
 | Boundary | Rule |
 |---|---|
-| TB-1 → TB-2 | TLS only; WAF managed rules; rate limiting |
+| TB-1 → TB-2 | TLS only. **Target production:** WAF managed rules and rate-based rules. **Lean pilot:** WAF only if the PO approves PC-01 (OQ-19); otherwise invitation-only access, geo-restriction and application rate limits (Security §10.2) |
 | TB-2 → TB-3 | Only `/api/*` reaches the **internal** ALB, through a CloudFront VPC origin (no direct internet path, Security §10.1); JWT validation on every request |
 | TB-3 → TB-4 | **Agent output is untrusted.** Agents hold no credentials and no DB handle. They produce *requests* (tool calls) that the gateway checks |
 | TB-4 → Gateways | Every tool call is checked against: agent allowlist, user permission, project scope, risk tier, approval state, rate limit |
-| TB-3 → TB-5 | DB access via one app role with RLS; S3 via task role restricted to prefixes |
+| TB-3 → TB-5 | Business data via the app role under RLS; the job queue via a separate queue role with no access to business tables (Data §8.5); S3 via task role restricted to prefixes |
 | Gateways → TB-6 | Credentials injected by the gateway at call time; egress allowlist; responses are tagged *untrusted content* before they return to an agent |
 
 ## 6. Stakeholders and concerns

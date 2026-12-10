@@ -2,11 +2,11 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.3 – Round 1 review remediation |
+| Version | 0.4 – Round 2 review remediation |
 | Jira | JARVIS-17 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
 
-Six ADRs were **approved by the Product Owner on 2026-12-09** (subject to independent review). The Round 1 review did **not** change any approved decision. It added **implementation conditions** to ADR-003 and ADR-014 and **scope notes** to ADR-010 and ADR-013, and three new ADRs (016–018) were proposed. All three are `Proposed` and need PO decisions. The rest remain `Proposed` until the formal architecture review. Only the Product Owner can move an ADR to `Accepted` or `Rejected`. After approval, each ADR moves into its own file under `docs/adr/`.
+Six ADRs were **approved by the Product Owner on 2026-12-09** (subject to independent review). The Round 1 review did **not** change any approved decision. It added **implementation conditions** to ADR-003 and ADR-014 and **scope notes** to ADR-010 and ADR-013, and three new ADRs (016–018) were proposed. All three are `Proposed` and need PO decisions. The rest remain `Proposed` until the formal architecture review. **Round 2 (2026-12-10):** no approved ADR was changed. ADR-008 and ADR-014 received a clarification about the job queue, which is outside RLS (R2-01); ADR-004's cost figures were updated (R2-11); ADR-016, 017 and 018 received full decision briefs and remain **PROPOSED / PENDING PO APPROVAL**. Only the Product Owner can move an ADR to `Accepted` or `Rejected`. After approval, each ADR moves into its own file under `docs/adr/`.
 
 | ADR | Title | Status |
 |---|---|---|
@@ -25,9 +25,9 @@ Six ADRs were **approved by the Product Owner on 2026-12-09** (subject to indepe
 | ADR-013 | AWS region and data residency | **Approved by PO 2026-12-09** |
 | ADR-014 | Tenancy model for future commercialisation | **Approved by PO 2026-12-09** |
 | ADR-015 | Infrastructure as Code: OpenTofu vs Terraform vs CDK | **Approved by PO 2026-12-09** |
-| ADR-016 | Origin protection: CloudFront VPC origin vs prefix list + secret header | Proposed (Round 1, F-04) |
-| ADR-017 | Disaster-recovery region: ap-south-2 vs ap-southeast-1 | Proposed – PO decision OQ-17 (Round 1, F-09) |
-| ADR-018 | Storage of per-user OAuth credentials | Proposed – PO confirmation OQ-22 (Round 1, F-14) |
+| ADR-016 | Origin protection: CloudFront VPC origin vs prefix list + secret header | **PROPOSED / PENDING PO APPROVAL** (Round 1, F-04) |
+| ADR-017 | Disaster-recovery region: ap-south-2 vs ap-southeast-1 | **PROPOSED / PENDING PO APPROVAL** – OQ-17 (Round 1, F-09) |
+| ADR-018 | Storage of per-user OAuth credentials | **PROPOSED / PENDING PO APPROVAL** – OQ-22 (Round 1, F-14) |
 
 ---
 
@@ -113,7 +113,7 @@ Six ADRs were **approved by the Product Owner on 2026-12-09** (subject to indepe
 
 **Security implications.** Data-class ceilings per route are enforced centrally (Restricted data never goes to an unapproved provider). More providers means more DPAs to review (OQ-05).
 
-**Cost implications.** At 300 requests/day (≈ 37,000 model calls/month), putting every call on the top tier would cost ≈ $820/month, compared with ≈ $370 with routing; at the pilot's ≈ 100 requests/day, routing costs ≈ $125/month (Deployment §8.4).
+**Cost implications.** At 300 requests/day (≈ 37,000 model calls/month), putting every call on the top tier would cost ≈ $810/month, compared with ≈ $360 with routing; at the pilot's ≈ 100 requests/day, routing costs ≈ $122/month (Deployment §8.4; figures updated in Round 2 for the corrected cache-read prices, R2-11).
 
 **Recommendation.** **B**, with Anthropic Claude as the primary provider (Haiku 5.5 / Sonnet 5.5 / Opus 5.5 routes) and OpenAI as the fallback. Model IDs live in configuration. Every route change passes the eval gate. Providers are not fully interchangeable: routes declare required capabilities, and provider-specific features need adapters with defined fallbacks ([Integration §7.1](JARVIS_Integration_Architecture.md#71-provider-capability-matrix-and-conformance-f-13)).
 
@@ -195,7 +195,7 @@ Six ADRs were **approved by the Product Owner on 2026-12-09** (subject to indepe
 | B. Amazon SQS + EventBridge Scheduler | Fully managed, scales infinitely, near-free at low volume | No transactional enqueue (needs outbox); more IAM/infra; two systems for state |
 | C. BullMQ (MIT) + Redis/Valkey | Fast, rich features | Needs ElastiCache (≈ $12–25+/month) or self-run Redis; another store to secure/back up |
 
-**Security implications.** A keeps job payloads inside the encrypted, RLS-capable DB. B and C need separate encryption and access policies.
+**Security implications.** A keeps job payloads inside the encrypted DB. **The pg-boss tables themselves are not under RLS** (documented exception, Round 2 R2-01). They are protected by a separate queue role, ID-only MAC-signed payloads and worker revalidation of the tenant and project context ([Data §8.5](JARVIS_Data_Architecture.md#85-background-jobs-and-the-pg-boss-queue-r2-01)). B and C need separate encryption and access policies.
 
 **Cost implications.** A: $0. B: ≈ $0–2. C: +$12–25/month.
 
@@ -299,6 +299,8 @@ Note: LLM API calls to Anthropic/OpenAI may be processed outside India regardles
 
 **Implementation conditions (added after the Round 1 review, F-02; the decision itself is unchanged).** `tenant_id` (and `project_id` where relevant) on every tenant-owned table including child tables, with composite foreign keys; `ENABLE` and `FORCE ROW LEVEL SECURITY` with policies per table; an application role that is neither owner nor `BYPASSRLS`; transaction-scoped context that fails closed; documented global tables; isolation and catalog tests as a blocking gate. Details: [Data §8](JARVIS_Data_Architecture.md#8-access-control-in-the-data-tier-f-02).
 
+**Clarification (Round 2, R2-01; the decision is unchanged).** RLS covers every table holding business data. The pg-boss job queue is the one documented exception: it holds no business data, and every business access a job causes runs under RLS with a context the worker re-derives ([Data §8.5](JARVIS_Data_Architecture.md#85-background-jobs-and-the-pg-boss-queue-r2-01)).
+
 **Status:** Approved by Product Owner on 2026-12-09 (via OQ-01), subject to independent ChatGPT review.
 
 ---
@@ -333,7 +335,15 @@ Note: LLM API calls to Anthropic/OpenAI may be processed outside India regardles
 
 **Recommendation.** **A**, with **B as the fallback** if validation V-03 fails. Applies to staging and production.
 
-**Status:** Proposed (Round 1 remediation, 2026-12-09). Not approved.
+**Benefits and risks.** Benefit: no direct path to the application from the internet in any environment. Risk: VPC origins are a newer CloudFront feature; long-lived SSE streams and the Mumbai region must be validated. If B is used, a leaked header value would re-open the bypass until rotation.
+
+**Operational implications.** A: nothing to rotate; the ALB security group allows only the CloudFront VPC-origin service. B: 90-day header rotation with dual-value overlap (runbook). Both: a test that calls the ALB directly and expects failure runs in every environment.
+
+**Relation to WAF.** ADR-016 is about origin protection only. Whether the lean pilot has WAF is a separate proposal (PC-01, OQ-19). ADR-016 is useful with or without WAF.
+
+**Dependencies and validation.** V-03 (Phase 1, before the staging edge is built).
+
+**Decision status:** **PROPOSED / PENDING PO APPROVAL** (decided at formal architecture approval; no separate open question). Not approved.
 
 ---
 
@@ -353,7 +363,13 @@ Note: LLM API calls to Anthropic/OpenAI may be processed outside India regardles
 
 **Recommendation.** **A**, provided V-08 confirms service availability; otherwise **B**.
 
-**Status:** Proposed – **Product Owner decision required (OQ-17)**. Not approved.
+**Benefits and risks.** A: backups stay in India, the simplest DPDP position. Risk: a service needed for recovery may be missing in the newer region, which would force a workaround (for example re-inviting users if Cognito is missing). B: mature, but backups leave India, which the legal review (OQ-11) would need to accept.
+
+**Operational implications.** The recovery runbook targets the chosen region; an annual DR game day restores there (Deployment §9). The DR backup vault uses Vault Lock; copies are kept 35 days.
+
+**Dependencies and validation.** V-08 (service availability) must pass **before** the PO decides OQ-17; the decision is needed before Phase 6.
+
+**Decision status:** **PROPOSED / PENDING PO APPROVAL** (OQ-17). Not approved.
 
 ---
 
@@ -373,4 +389,10 @@ Note: LLM API calls to Anthropic/OpenAI may be processed outside India regardles
 
 **Recommendation.** **A.** ADR-010 continues to govern platform and provider secrets.
 
-**Status:** Proposed – **Product Owner confirmation required (OQ-22)**, because it touches the scope of approved ADR-010. Not approved.
+**Benefits and risks.** Benefit: isolation per user by RLS and encryption context, and revocation in the same transaction as the connection state. Risk: the envelope-encryption code is security-critical. It must be covered by unit tests, cross-user tests and the V-12 test plan.
+
+**Operational implications.** KMS automatic key rotation needs no re-encryption of stored ciphertexts. Disconnect, offboarding and erasure delete the ciphertext and revoke at Google (Integration §4.3.1).
+
+**Dependencies and validation.** The Google OAuth app configuration (OQ-24, Integration §4.3.2) and V-12 (Phase 5). Write scopes only if the PO approves OQ-23.
+
+**Decision status:** **PROPOSED / PENDING PO APPROVAL** (OQ-22), because it touches the scope of approved ADR-010. Not approved.

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.3 – Round 1 review remediation (F-01, F-02, F-09, F-12, F-14) |
+| Version | 0.4 – Round 2 review remediation (R2-01, R2-02, R2-03, R2-06); Round 1: F-01, F-02, F-09, F-12, F-14 |
 | Status | Proposed – not approved |
 | Jira | JARVIS-15, JARVIS-20, JARVIS-29…31 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
@@ -50,17 +50,61 @@ flowchart LR
 | Item | What may be persisted | Where / how long |
 |---|---|---|
 | Chat message | Sanitised text only. The raw text never leaves process memory | `message`, conversation retention (§7) |
-| Voice input | Sanitised transcript. Audio is streamed to the speech service and **not stored** | `message` |
+| Voice input | **Audio:** Confidential by default; relayed in memory to the approved speech provider and **never stored** by JARVIS. **Transcript:** returned only to the user's input box; it is stored only if the user sends it, and then as sanitised chat text ([Integration §4.6](JARVIS_Integration_Architecture.md#46-speech-voice-input)) | `message` |
 | Attachment – original file | Kept only in the **quarantine** prefix until scanned and parsed. If Restricted data is detected, the original is **deleted** and only the redacted text is kept (the user is told). Otherwise the original moves to the clean prefix | Quarantine ≤ 24 h (failed files ≤ 7 days, §5.1); clean prefix until the document is deleted |
 | Attachment – derived text, chunks, embeddings | Sanitised text and embeddings of sanitised text | `document_chunk` |
 | Connector results (Jira, Gmail, Sheets …) | Sanitised, size-limited result; raw results are never stored | `tool_call` result 30 days (§7) |
 | Model prompts / completions | Sanitised prompt as sent; completion after output guard | Encrypted `prompt_ref`, 30 days (§7) |
 | Application logs | IDs, codes, sizes, timings. **No message bodies, prompts, tool arguments or tokens** (pino redaction paths + log-content tests) | CloudWatch, 30–90 days |
 | Traces (OTel / X-Ray) | Span names, IDs, token counts, model names. GenAI content capture is **disabled** | X-Ray, provider default retention |
-| Job payloads (pg-boss) | IDs only (`runId`, `documentId`), never content | Queue tables, purged after completion |
+| Job payloads (pg-boss) | IDs only (`tenantId`, `projectId`, `runId`, `documentId` …) plus a MAC, never content; failure output holds only an error code ([§8.5](#85-background-jobs-and-the-pg-boss-queue-r2-01)) | Queue tables: completed jobs deleted after 1 day, failed jobs after 7 days |
 | Temporary processing files | Only inside the ingestion sandbox's ephemeral storage, deleted when the task ends (§5.1) | Task lifetime |
 
-**Residual risk.** Detectors cannot find every sensitive value (for example, free-text health information). Missed values stay within the Confidential path, which is limited to the providers approved in OQ-05. Redaction recall is a measured QE gate ([QE §6](JARVIS_Quality_Engineering_Strategy.md#6-prompt-injection-and-ai-security-testing)).
+**Residual risk.** Detectors cannot find every sensitive value (for example, free-text health information). What is guaranteed and what is only measured is defined in §2.2. Missed values stay within the Confidential path, which is limited to the providers approved in OQ-05.
+
+### 2.2 Restricted data: what is guaranteed and what is measured (R2-02)
+
+A statistical recall score cannot prove that Restricted data is *never* sent to a model provider. The design therefore separates Restricted data into two groups and states the kind of assurance each one gets.
+
+| Group | Examples | Detection | Requirement | Kind of assurance |
+|---|---|---|---|---|
+| **D – deterministic identifiers and secrets** | Payment card numbers (Luhn check); Aadhaar numbers (12 digits, Verhoeff check); PAN; IFSC code next to an account number; Indian mobile numbers in contact fields; API keys and tokens with a known prefix or format (AWS access keys, GitHub, Google, Anthropic and OpenAI keys, JWTs, PEM private keys); credentials in connection strings and in `password=` / `secret:` key–value pairs | Deterministic code: regular expressions, checksums and key–value rules. Versioned as `sanitiser_version` | **100 % detection and redaction of every sample in the deterministic test corpus, in every channel listed below.** Any miss blocks the release ([QE §5.5](JARVIS_Quality_Engineering_Strategy.md#55-staged-datasets-evaluation-tiers-and-statistical-confidence-f-10)). Property-based tests also generate valid values in each format | **Guaranteed code behaviour for the specified formats.** Not guaranteed for values outside these formats: split across lines, spelled out in words, inside an image the OCR cannot read, or deliberately obfuscated |
+| **C – contextual sensitive content** | Health information in free text; bank details without a standard format; passwords described in prose; personal details inside a narrative | Rules plus the small classification model, which only sees text already redacted for group D | Recall on the contextual test corpus is a **measured quality target**: proposed ≥ 0.95, **pending PO approval (OQ-26)** | **Statistical, not guaranteed.** A missed item stays inside the Confidential path, which goes only to the providers approved under OQ-05 |
+
+**Fail-closed rules.**
+
+| Situation | Behaviour |
+|---|---|
+| A detector or the classifier fails, times out or is unavailable | Nothing is stored or sent. Chat: the user is asked to try again. Connector result: the tool call fails. Document: ingestion fails safely, with nothing partially indexed (§5.1) |
+| The classifier is uncertain: its Restricted score falls between the lower and upper thresholds, which are calibrated in V-04 | The segment is treated as Restricted. It is replaced by `[REDACTED:uncertain]` and the user is told, so they can rephrase. It is never sent unchanged |
+| Content exceeds the size limits (Security §11) | Rejected before detection. No partial checks |
+| The classifier returns anything other than a label from its fixed list (structured output) | Treated as a classifier failure (first row) |
+| Media that text detectors cannot read | Audio goes only to the approved speech provider ([Integration §4.6](JARVIS_Integration_Architecture.md#46-speech-voice-input)). For an image question (Phase 5), the image is OCR'd first. If the OCR text contains a group D value, only the redacted OCR text is sent, never the image. Otherwise the image may go to a vision route approved for its data class. Residual risk: content the OCR cannot read (for example handwriting) |
+
+**The Model Gateway cannot be bypassed.**
+
+1. **Typed input.** The Model Gateway accepts only `SanitisedContent` parts. These carry the text, the data class and the `sanitiser_version`, and only the sanitiser creates them. Provider SDKs and provider HTTP clients may be imported **only** inside the `model-gateway` module. A dependency-boundary lint rule enforces this in CI.
+2. **Final re-scan.** Immediately before each provider call, the gateway runs the group D detectors again on the fully assembled request: system prompt, history, retrieved chunks and tool results. A hit **blocks the call**, without silently redacting. It raises an S1 alert, because it means a sanitisation path was missed.
+3. **Class only goes up.** The effective class is the highest of: the project default, the source's class, rule results and the classifier result. Text inside untrusted content cannot lower it. The route's `max_data_class` is then checked (§2).
+4. **Injection cannot switch it off.** The sanitiser and the final re-scan are deterministic code, not a model. Injected instructions in documents, e-mails or web pages pass through the same detectors as any other text. The classifier gets untrusted text wrapped as data, and its output is limited to a fixed label list.
+
+**Channels covered.**
+
+| Channel | Where sanitisation happens |
+|---|---|
+| Chat prompt | Ingress pipeline (§2.1) |
+| Voice transcript | The transcript only fills the user's input box. When the user sends it, it is chat text and goes through §2.1 |
+| Document text | Ingestion sandbox → sanitiser before chunking (§5) |
+| Retrieved chunks and memory items | Sanitised when stored, with the `sanitiser_version` recorded. When the detector set changes, a re-scan job re-sanitises stored chunks and memory. Until that job finishes, chunks with an older version are checked again at retrieval |
+| Tool and connector results | Sanitised before they enter the agent context or are stored (§2.1) |
+| Model output, including rolling summaries | The output guard runs the group D detectors before display or storage (Security §8, control 6) |
+| Final provider request | Gateway re-scan (item 2 above) |
+
+**Summary of the assurance.**
+
+- **Guaranteed by design and tested every release:** every provider call passes the sanitiser and the final re-scan; group D formats are always redacted; errors and uncertainty fail closed; the class can only go up.
+- **Measured, not guaranteed:** detection of group C content and of group D values in unusual forms. The recall target is proposed in OQ-26 and measured in V-04.
+- **Not claimed:** that no Restricted data can ever reach a provider. The residual risk is recorded as R-23.
 
 ## 3. Logical data model
 
@@ -527,7 +571,7 @@ RAG quality targets are in [QE Strategy §5.3](JARVIS_Quality_Engineering_Strate
 | Memory items | memory | Until deleted or `expires_at` | Immediate |
 | Model call prompts/completions | model-gateway | **30 days** (debug + evals), then only metadata | Automatic purge job |
 | Tool call args/results | tool-gateway | Redacted args 1 year; raw results 30 days | Automatic |
-| Audit events | audit | 7 years in S3 Object Lock (compliance mode, confirmed by PO OQ-10); 1 year online. **Content-minimised** (§7.1) | Never edited; people unlinked by deleting the pseudonym mapping |
+| Audit events | audit | 7 years in S3 Object Lock (compliance mode, confirmed by PO OQ-10); 1 year online. **Content-minimised** (§7.1) | Never edited; the direct link to a person is removed by deleting the pseudonym mapping. This is pseudonymisation, not anonymisation (§7.1) |
 | Raw attachments (quarantine) | documents | ≤ 24 h after successful processing; failed files 7 days | S3 lifecycle rule |
 | Application logs | platform | 30 days dev/staging, 90 days prod; no content (Data §2.1) | CloudWatch retention |
 | Traces | platform | X-Ray default retention; no content | Automatic |
@@ -535,26 +579,64 @@ RAG quality targets are in [QE Strategy §5.3](JARVIS_Quality_Engineering_Strate
 | OAuth credentials | integrations | Until disconnect, revocation or user offboarding | Ciphertext deleted immediately; provider-side revoke called (§10) |
 | Usage records | usage-cost | 3 years | Automatic |
 | LangGraph checkpoints | orchestrator | 30 days after run end | Automatic |
-| Backups | platform | 35 days PITR (prod) | Automatic |
+| Backups | platform | 35 days PITR (prod); daily cross-region copies kept 35 days | Automatic expiry; erasure is complete in backups when the last backup taken before the erasure expires (§7.1) |
 
-**Right to erasure (DPDP Act 2023 / GDPR-style):** a user-erasure job deletes the user's personal data, memory items, OAuth credentials and the user's **pseudonym mapping** (`user_pseudonym`), and records a deletion certificate. Audit events already identify the user only by the pseudonym. After the mapping is deleted, they can no longer be linked to the person, while the hash chain and the Object Lock archive stay intact. Provider-side retention follows each provider's API data policy (OQ-05).
+**Right to erasure (DPDP Act 2023 / GDPR-style).** A user-erasure job performs these steps in order and records a deletion certificate:
 
-### 7.1 Audit retention versus data minimisation (F-09)
+1. Delete the user's conversations, messages, memory items, documents they own, OAuth credentials and user-scoped settings.
+2. Delete the user's agent runs and their child rows (`run_step`, `model_call`, `tool_call`, `approval_request`, `approval_decision`). Set `usage_record.run_id` to `NULL`, so that cost totals are kept without a link to the person.
+3. Delete the user's **pseudonym mapping** (`user_pseudonym`).
 
-The approved 7-year audit retention (OQ-10) is kept. The S3 Object Lock archive in compliance mode **cannot be edited or deleted by anyone, including the AWS root user**. The archive must therefore never contain data that might later have to be erased.
+Records under an active legal hold, or needed for an open security incident, are kept until the hold or incident ends (§7.1). Provider-side retention follows each provider's API data policy (OQ-05). The audit archive is handled as described in §7.1.
 
-| Audit data | Stored in the 7-year archive? | Reason |
+### 7.1 Audit retention, pseudonymisation and re-identification (F-09, R2-06)
+
+The 7-year audit retention approved by the PO (OQ-10) is unchanged. Whether the pseudonymised archive design described here is compatible with erasure duties is **pending the legal/privacy review (OQ-11) and PO decision OQ-20**. The S3 Object Lock archive in compliance mode **cannot be edited or deleted by anyone, including the AWS root user**. Anything in it stays for the full 7 years, so the archive must contain only what is needed to prove what happened.
+
+**Pseudonymised is not anonymous.** Deleting the pseudonym mapping removes the direct link between an audit event and a person. It does **not** automatically make the archive anonymous. Other identifiers in the archive can be linked to records that still exist elsewhere for a time. The tables below show each identifier, what it can be linked to, and when that link ends.
+
+| Identifier in the 7-year archive | What it can be linked to | Linkable after erasure? | Treatment |
+|---|---|---|---|
+| `actor_pseudonym`, `on_behalf_of_pseudonym` | `user_pseudonym` → user | **No** once the mapping is deleted. A database backup taken before the erasure still holds the mapping until it expires (≤ 35 days) | Random value per user; never derived from name, e-mail or user ID |
+| `tenant_id` | The tenant (organisation) | Yes. It identifies the organisation, not a person | Kept |
+| `resource` IDs (conversation, message, run, document, approval and connection IDs) | Rows in the online database | **No** for rows deleted by the erasure job (§7, steps 1–2). Yes for rows that are kept, such as shared project documents uploaded by the user or records under legal hold. These rows carry the uploader's `user_id` only until the erasure job nulls it | The erasure job nulls `uploaded_by`/`owner` fields on kept shared records |
+| `trace_id`, `run_id` | Application logs and traces (30–90 days), which may contain user IDs | Yes, until the logs expire (≤ 90 days in production). Logs cannot be selectively deleted | Accepted window of ≤ 90 days; logs hold IDs only, no content (§2.1) |
+| `args_hash` | The tool arguments it was computed from | A plain hash of low-entropy values (an e-mail address, for example) could confirm a guess | Computed as **HMAC-SHA-256 with an audit key** (Secrets Manager). The key rotates every year, and each key is destroyed one year after its last use (the end of online retention). After that, nobody can recompute a hash to test a guessed value |
+| `at` (timestamp), `action`, `outcome` | Other retained data with timestamps | Only together with another identifier that is still linkable | Kept |
+| Sign-in IP address, user agent | – | **Not stored** in the archive. They stay in Cognito and access logs, which have their own retention | – |
+
+**What the archive contains.**
+
+| Audit data | In the 7-year archive? | Reason |
 |---|---|---|
-| Event type, timestamp, outcome, resource IDs, trace/run IDs, risk tier, policy decision, approval decision, hash chain | **Yes** | Needed to prove what happened (security, disputes, compliance) |
-| Actor | Pseudonym only (`actor_pseudonym`) | The mapping to the real user lives in the primary DB and is deleted on erasure |
-| Tool arguments | **Hash + redacted field names only** (`args_hash`), no values | Values may contain personal or business data |
+| Event type, timestamp, outcome, resource IDs, trace/run IDs, risk tier, policy decision, approval decision, hash chain | **Yes** | Needed to prove what happened: security, disputes, compliance |
+| Actor | Pseudonym only | The mapping lives in the primary DB and is deleted on erasure |
+| Tool arguments | Keyed hash (`args_hash`) and redacted field names only, no values | Values may contain personal or business data |
 | Message text, prompts, completions, document text, e-mail content | **Never** | Kept in their own stores with short retention (§7) |
 | Credentials, tokens, signed URLs | **Never** | Security §6 |
-| Free-text reasons (approval reason, rejection note) | No; kept 1 year online in the DB only | May contain personal data |
+| Free-text reasons (approval reason, rejection note) | No. Kept 1 year online in the DB only | May contain personal data |
 
-**Retention exceptions:** (a) an active legal hold can extend retention of specific online records; (b) evidence related to a security incident is kept until the incident is closed.
+**When erasure is complete everywhere.**
 
-**Legal review required:** the PO's legal/privacy review (OQ-11) must confirm that pseudonymised, content-free audit records kept for 7 years are compatible with DPDP Act erasure duties. Until then, this approach is **open for PO decision and legal validation (OQ-20)**.
+| Store | Erasure effect |
+|---|---|
+| Primary database | Immediate (erasure job) |
+| RDS backups and cross-region copies | When the last backup taken before the erasure expires (≤ 35 days) |
+| Application logs and traces | When they expire (≤ 90 days) |
+| Audit archive | Never deleted. Pseudonymised; the `args_hash` key is destroyed as described above |
+| Model provider | According to the provider's retention terms (OQ-05, S-05) |
+
+The deletion certificate lists these dates. The user is told that the audit archive keeps pseudonymised records of actions for the legally required period.
+
+**Retention exceptions:** (a) an active legal hold can extend the retention of specific online records; (b) evidence related to a security incident is kept until the incident is closed.
+
+**Needs legal/privacy confirmation (OQ-11, OQ-20).** Nothing in this section is treated as legally confirmed:
+
+1. Whether a security/legal-obligation purpose permits keeping pseudonymised audit records for 7 years after an erasure request under the DPDP Act 2023.
+2. Whether the windows of ≤ 35 days (backups) and ≤ 90 days (logs), during which records remain re-linkable, are acceptable.
+3. Whether the archive counts as personal data after erasure. The architecture assumes it **does** while any link remains, and does not claim anonymisation.
+4. What the user must be told about the archive at sign-up and at erasure.
+5. Whether the approved 7-year period (OQ-10) is confirmed by the review. If the review recommends a different period, that would be a proposed change to OQ-10 for the PO. Object Lock in compliance mode cannot shorten the period for data already written, so the review must finish **before the first production archive is written (Phase 6)**. Until then, staging uses governance mode.
 
 ## 8. Access control in the data tier (F-02)
 
@@ -564,11 +646,12 @@ The approved 7-year audit retention (OQ-10) is kept. The S3 Object Lock archive 
 |---|---|---|---|---|---|
 | `jarvis_owner` | No (`NOLOGIN`) | **Yes** | No | Nobody directly | Owns schemas and tables |
 | `jarvis_migrator` | Yes (CI only) | Member of `jarvis_owner` | No | Migration job in CI/CD | DDL. Data backfills run under an explicit, reviewed migration policy |
-| `jarvis_app` | Yes | **No** | **No** | API and worker | DML on `app`, `lg`, `pgboss`; `INSERT, SELECT` on `audit` |
+| `jarvis_app` | Yes | **No** | **No** | API and worker (business connection pool) | DML on `app`, `lg`; `INSERT, SELECT` on `audit`; on `pgboss` only what transactional enqueue needs (`INSERT` on the job table and the column privileges its `RETURNING` clause uses; exact list confirmed in V-13). No other `pgboss` access |
+| `jarvis_queue` | Yes | No | No | Worker (separate queue connection pool) | DML on `pgboss` only. **No `USAGE` on `app`, `lg` or `audit`**, so a queue connection cannot read business data |
 | `jarvis_maint` | Yes | No | No | Retention, purge and audit-verify jobs | Narrow grants (for example `DELETE` on expired rows) with their own policies |
 | RDS master user | Break-glass only | – | – | Emergencies, audited (Security §6) | – |
 
-The application role is **neither the table owner nor `BYPASSRLS`**. A CI test checks this in the catalog (`pg_roles.rolbypassrls = false`, table owner is not `jarvis_app`).
+The application roles are **neither table owners nor `BYPASSRLS`**. A CI test checks this in the catalog (`pg_roles.rolbypassrls = false`, table owner is not `jarvis_app` or `jarvis_queue`) and compares every grant on `pgboss` with the documented list.
 
 ### 8.2 Tenant and project context
 
@@ -624,7 +707,7 @@ All policies have matching `WITH CHECK` clauses.
 | `budget` | `tenant_id` (+ optional `project_id`) | T | Platform admin | |
 | `audit_event` | `tenant_id` | T and (`can_read_audit` or own pseudonym) | **INSERT only** (T); `UPDATE`/`DELETE` revoked | Hash-chain trigger |
 | `lg.*` (LangGraph checkpoints) | `tenant_id`, `project_id` added through the `thread_id` → `agent_run` mapping | TP + Parent (`agent_run`) | TP + Parent | Technical validation: the checkpointer's own SQL must work under these policies (Phase 1 spike) |
-| `pgboss.*` (job queue) | None | No RLS; **payloads contain IDs only** | Queue library | The worker sets the tenant/project context from the referenced record before doing any work |
+| `pgboss.*` (job queue) | None (IDs inside the payload) | **No RLS (documented exception).** Protected by role separation, ID-only MAC-signed payloads and worker revalidation ([§8.5](#85-background-jobs-and-the-pg-boss-queue-r2-01)) | `jarvis_queue` (fetch, complete, fail, archive); `jarvis_app` enqueue only | The queue holds **no business data**. Every business read or write a job causes runs in a separate transaction under RLS with a context the worker re-derives |
 | **Global catalogue:** `role`, `agent_definition`, `agent_version`, `tool_definition`, `model_route` | None (deliberately global) | Readable by `jarvis_app` | Only when `app.is_platform_admin = true` (policy) | No tenant data; every change audited |
 
 ### 8.4 Isolation tests (blocking QE gate)
@@ -636,14 +719,87 @@ All policies have matching `WITH CHECK` clauses.
 | No context set (no `SET LOCAL`) | Zero rows on SELECT; INSERT/UPDATE fails |
 | Context set in transaction 1; query in transaction 2 on the same pooled connection | Context not present (fails closed) |
 | Child row pointing to a parent in another project | Rejected by the composite foreign key |
-| Catalog check | Every table in `app`, `audit` and `lg` has RLS enabled **and forced**, except the documented global catalogue; `jarvis_app` is neither owner nor `BYPASSRLS` |
+| Catalog check | Every table in `app`, `audit` and `lg` has RLS enabled **and forced**, except the documented global catalogue; `pgboss` is the only schema without RLS; `jarvis_app` and `jarvis_queue` are neither owners nor `BYPASSRLS`; grants on `pgboss` match the documented list |
 | Retrieval | Hybrid search for a term that exists only in another project returns nothing |
+| Queue isolation (R2-01) | All tests in §8.5: cross-tenant job, forged and replayed jobs, context leakage between jobs, payload content scan, queue role cannot read `app` |
 
 Other rules:
 
 - The `audit` schema allows `INSERT` and `SELECT` only. `UPDATE`/`DELETE` are revoked, and a trigger computes the hash chain. Tamper protection against privileged users is in [Security §7](JARVIS_Security_Architecture.md#7-audit-logging-jarvis-41).
 - Operators get no routine read access to app data. Break-glass access is audited (Security §6).
 - Analytics and evaluation data access is restricted as described in §9.
+
+### 8.5 Background jobs and the pg-boss queue (R2-01)
+
+**The queue is a documented exception to RLS, not a gap in ADR-014.** The pg-boss tables (`pgboss.job`, its archive, schedule and version tables) are **not** under RLS, and the Round 1 matrix should not have implied otherwise. ADR-014 is unchanged: every table holding business data stays under forced RLS. The queue holds no business data, and the controls below protect it.
+
+**Why the queue is outside RLS.**
+
+1. A worker fetches "the next available job" across all tenants, using pg-boss's own SQL (`FOR UPDATE SKIP LOCKED`). Before the fetch, the worker does not yet know the job's tenant, so a tenant-scoped policy would hide every job.
+2. pg-boss creates and maintains its own tables and queries. Adding policies to library-owned tables risks breaking upgrades and maintenance (archiving, expiry, retries).
+3. One queue per tenant would mean per-tenant workers, which is disproportionate for one tenant at launch (ADR-014: one tenant at launch).
+
+**Controls that protect the queue.**
+
+| # | Control | Design |
+|---|---|---|
+| Q1 | **Separate queue role** | The worker uses two connection pools: a **queue pool** as `jarvis_queue` (pg-boss only, with no `USAGE` on `app`, `lg` or `audit`) and a **business pool** as `jarvis_app` (under RLS). The API enqueues through `jarvis_app`, which can insert jobs but cannot read, update or delete them (§8.1). The schema is created by the migration job, and pg-boss runs with automatic schema migration turned off |
+| Q2 | **IDs-only payload** | A zod schema allows only: `jobType` (fixed list), `tenantId`, `projectId`, `requestedBy` (user ID), the target ID (`runId`, `documentId` …), `idempotencyKey`, `enqueuedAt`, `mac`. Maximum 1 KB. No text, file names, URLs, e-mail addresses or error messages. A CI test scans payloads produced by the integration suite with the Data §2.2 detectors and the schema |
+| Q3 | **Job names and keys carry no meaning** | Queue names are fixed technical names (for example `agent.run`, `doc.ingest`). `singletonKey` and idempotency keys are built from opaque IDs only |
+| Q4 | **MAC on every payload** | The API computes `mac = HMAC-SHA-256(job key, canonical payload)` when it enqueues. The job key is in Secrets Manager and readable only by the API and worker task roles. The worker rejects a job with a missing or wrong MAC before doing anything else. A connection that can only write to the queue therefore cannot forge a valid job |
+| Q5 | **Failure output without content** | The worker catches every error and passes pg-boss only an error code and a correlation ID. Exception messages, which could contain content, never reach the `output` column. Details go to the application log, which holds IDs only (§2.1) |
+| Q6 | **Short queue retention** | Completed jobs are deleted after 1 day and failed jobs after 7 days. Dead-letter queues (`*.dlq`) are kept for 7 days for investigation |
+| Q7 | **Not reachable from outside** | No API endpoint, analytics export or operator tool reads the queue tables directly. Operators use an admin view that shows job type, state, age and error code |
+
+**Tenant and project context for a job.** The API creates the job in the **same transaction** as the business record that needs it (transactional enqueue, ADR-008). `tenantId`, `projectId` and `requestedBy` are copied from the **verified principal** of that request, never from the request body. The worker then follows these steps:
+
+```mermaid
+flowchart TD
+    F["Queue pool (jarvis_queue)<br/>fetch next job"] --> V{"Payload valid?<br/>schema + MAC"}
+    V -->|"no"| X1["Fail job: invalid_payload<br/>no retry, security event"]
+    V -->|"yes"| T["Business pool (jarvis_app)<br/>BEGIN; assert no app.* setting present;<br/>SET LOCAL tenant + user from payload"]
+    T --> D["Re-derive from the DB, not from the payload:<br/>user active and not erased,<br/>project membership, approver projects,<br/>data-class ceiling"]
+    D --> P{"User still a member of<br/>payload projectId?"}
+    P -->|"no"| X2["ROLLBACK; fail job: not_authorised<br/>no retry, audit event"]
+    P -->|"yes"| R["SET LOCAL project context;<br/>load target record under RLS"]
+    R --> M{"Record visible and its tenant/project<br/>equal the payload? State allows this job?"}
+    M -->|"no"| X3["ROLLBACK; fail job: context_mismatch<br/>or invalid_state; no retry; S2 alert"]
+    M -->|"yes"| W["Do the work in short business transactions;<br/>side effects idempotent (Agent §2.2)"]
+    W --> C["COMMIT business state, then<br/>complete the job in the queue pool"]
+```
+
+**Explanation.** The payload says *which* record to work on and *for whom*. Permissions are never taken from it: the worker re-derives membership and ceilings from the database, as the API does for a request. RLS then makes records of other tenants or projects invisible. If anything does not match, the job fails without a retry and a security event is raised.
+
+**Transaction boundaries and failure behaviour.**
+
+| Situation | Behaviour |
+|---|---|
+| Normal completion | The business state commits first. The job is then marked complete in the queue pool (a separate transaction on a separate connection) |
+| Crash after the business commit, before the job is completed | pg-boss retries the job after its expiry. The idempotency key and the record's state make the retry a no-op that only completes the job (reconciliation, Agent §2.2) |
+| Error during the work | The business transaction rolls back. The job fails with an error code and is retried with exponential backoff, up to 3 times |
+| Retries exhausted | The job moves to the dead-letter queue. The run is marked `failed`, the user sees an error, and an alarm is raised |
+| Authorisation or context failure (`invalid_payload`, `not_authorised`, `context_mismatch`) | No retry. Audit event and alert, because it indicates a bug or tampering |
+| Two workers pick up the same run | A transaction-scoped advisory lock on `runId` lets only one runner proceed (Agent §2.2) |
+| Context left on a connection | Impossible by design, because `SET LOCAL` ends with the transaction. The worker also asserts at the start of each business transaction that no `app.*` setting is present, and fails the job if one is |
+| Scheduled jobs (for example the 07:00 briefing) | The schedule belongs to a user. At run time the worker checks that the user is still active, still a member of the project and still owns the schedule. If not, the job is skipped and the schedule disabled |
+
+**Negative tests (blocking, part of the §8.4 isolation suite).**
+
+| Test | Expected result |
+|---|---|
+| Job for tenant A whose `runId` belongs to tenant B (valid MAC, built by a test helper) | Record not visible under tenant A's context → `context_mismatch`; nothing read or written |
+| Job whose `projectId` the user is no longer a member of | `not_authorised`; no business read |
+| Forged job inserted with the `jarvis_queue` role (no valid MAC) | `invalid_payload`; no business transaction opened |
+| Payload edited after enqueue (MAC no longer matches) | `invalid_payload` |
+| Replay of a completed job (same payload, new job row) | No duplicate effect: the idempotency key and state check turn it into a no-op |
+| Duplicate delivery and two concurrent workers on one run | One runner; no duplicate external effect (also in QE §9) |
+| Job for tenant A, then job for tenant B on the same pooled connection | B's transaction sees no A context; the start-of-transaction assertion passes |
+| Worker crash between business commit and job completion | Retry reconciles; no duplicate effect |
+| `jarvis_queue` tries `SELECT` on `app.message` | Permission denied |
+| `jarvis_app` tries `SELECT` or `UPDATE` on `pgboss.job` | Permission denied |
+| Exception containing message text inside a job | The `pgboss` output column holds only the error code; the payload content scan finds nothing |
+
+**Residual risk.** The queue tables reveal job types, timings and the opaque IDs of each tenant to anyone holding the `jarvis_queue` credentials. They reveal no content. Validation **V-13** confirms that pg-boss works with the split roles and grants and with automatic migration turned off. If it does not, the fallback is to keep a single role with the payload, MAC and revalidation controls, and to record the narrower separation as a residual risk for PO acceptance.
 
 ## 9. Analytics and evaluation data access (review gaps 4 and 5)
 

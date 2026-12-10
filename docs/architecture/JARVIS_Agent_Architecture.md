@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.3 – Round 1 review remediation (F-03, F-07, F-08, F-13) |
+| Version | 0.4 – Round 2 review remediation (R2-04: Gmail write tools gated by OQ-23); Round 1: F-03, F-07, F-08, F-13 |
 | Status | Proposed – not approved |
 | Jira | JARVIS-14, JARVIS-21…28 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
@@ -107,7 +107,7 @@ flowchart LR
 | Agent | Responsibilities | Allowed tools (initial) | Max risk tier without approval | Default model tier | Jira |
 |---|---|---|---|---|---|
 | **Supervisor** | Classify, plan, route, synthesise | none (no external tools) | – | small (classify), mid (plan/synthesise) | JARVIS-22, 23 |
-| **Executive** | Daily briefing; task & follow-up management; meeting prep; decision memos (options, pros/cons, recommendation) | `tasks.*`, `calendar.read`, `mail.read`, `mail.draft`, `mail.create_gmail_draft` (R3), `jira.search`, `github.read_pr`, `memory.recall`, `notify.self` | R2 (internal writes: tasks, drafts) | mid | JARVIS-25 |
+| **Executive** | Daily briefing; task & follow-up management; meeting prep; decision memos (options, pros/cons, recommendation) | `tasks.*`, `calendar.read`, `mail.read`, `mail.draft`, `mail.create_gmail_draft` (R3, **only if the PO approves OQ-23**), `jira.search`, `github.read_pr`, `memory.recall`, `notify.self` | R2 (internal writes: tasks, drafts) | mid | JARVIS-25 |
 | **IT & QE** | Repo analysis; Jira monitoring; test strategy & case generation; framework review; defect analysis; QE metrics | `github.read_repo`, `github.read_pr`, `github.read_actions`, `github.comment` (R3), `jira.search`, `jira.read`, `jira.create_issue` (R3), `jira.comment` (R3), `docs.search`, `code.static_analysis` (sandboxed, read-only) | R1 | mid; top for deep reviews | JARVIS-26 |
 | **Business Ops** | Cow Bank & OnlyAI reports; financial analysis (read-only); marketing drafts; customer-workflow drafts | `sheets.read`, `drive.read`, `sellercentral.read_reports`, `cowbank.query_view`, `docs.search`, `analytics.compute` (sandboxed), `mail.draft` (`n8n.trigger` R3 only if n8n is approved later, OQ-09) | R2 | mid | JARVIS-27 |
 | **Research** | Web & document research; market/tech research; knowledge curation; reports with sources | `web.search`, `web.fetch`, `docs.search`, `kb.add_note` (R2) | R2 | mid; top for long reports | JARVIS-28 |
@@ -375,11 +375,11 @@ Legend: **Prov.** = provenance of the tool's output (**U** = untrusted, wrapped 
 | `tasks.create`, `tasks.update` | tasks | R2 | internal write | yes | Internal | JARVIS | T | none / **user confirms** | project | 5 |
 | `kb.add_note` | documents | R2 | internal write | yes | ≤ ceiling | JARVIS | T | none / **user confirms** | project | 3 |
 | `mail.draft` | internal drafts | R2 | internal write | yes | Confidential | JARVIS only | T | none / **user confirms** | user | 5 |
-| `mail.create_gmail_draft` | google | R3 | external write | yes (draft can be deleted) | Confidential | user's own Gmail drafts | – | approval (self-approve allowed) | user | 5 |
+| `mail.create_gmail_draft` | google | R3 | **external write** (outside the read-only scope of OQ-08) | yes (draft can be deleted) | Confidential | user's own Gmail drafts | – | approval (self-approve allowed) | user | **Not registered unless the PO approves OQ-23** (Integration §4.3) |
 | `jira.create_issue`, `jira.comment`, `jira.transition_issue`, `jira.link_issues` | jira | R3 | external write | yes (editable) | Internal | linked Jira projects | – | approval | linked Jira projects; > 10 items = bulk rule | 4 |
 | `github.comment_on_pr`, `github.create_issue` | github | R3 | external write | yes (editable) | Internal | linked repositories | – | approval | linked repositories | 4 |
 | `n8n.trigger` | n8n | R3 | external write | depends on workflow | Internal | allowlisted workflow URL | – | approval | not in Release 1 (OQ-09) | – |
-| `mail.send` | google | R4 | sends to people | **no** | Confidential | recipients (outside tenant domains always R4) | – | approval + step-up MFA | user | 5 (only if the PO enables it) |
+| `mail.send` | google | R4 | sends to people | **no** | Confidential | recipients (outside tenant domains always R4) | – | approval + step-up MFA | user | **Not registered unless the PO approves OQ-23** |
 | `customer.message`, `social.post` | – | R4 | reaches the public / customers | **no** | – | – | – | **not registered in Release 1** | – | – |
 | Payments, trades, external deletes, permission changes, merge, deploy | – | Prohibited | – | – | – | – | – | **not registered; always denied** | – | – |
 | Imported MCP tools | mcp-client | Assigned at review (default R3 until reviewed) | per review | per review | per review | per review | U | per assigned tier | per review | 4+ |

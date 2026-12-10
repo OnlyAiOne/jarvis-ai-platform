@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.3 – Round 1 review remediation (F-08, F-13, F-14) |
+| Version | 0.4 – Round 2 review remediation (R2-03, R2-04, R2-09); Round 1: F-08, F-13, F-14 |
 | Status | Proposed – not approved |
 | Jira | JARVIS-16, JARVIS-32, JARVIS-33, JARVIS-34 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
@@ -109,11 +109,32 @@ Every connector has: timeout (30 s default), retry policy (reads only, or writes
 
 ### 4.3 Google Workspace (Executive & Business Ops; confirmed in scope, OQ-08)
 
+**Approved scope.** The PO approved Google Workspace as a business data source **read-only** (OQ-08). The Round 1 documents listed Gmail draft composition as if it belonged to that scope. It does not: creating a draft in Gmail writes to the user's mailbox. Every Google operation is therefore classified below as read-only or write-capable. Write-capable operations outside the approved scope are **not registered** until the PO decides **OQ-23**.
+
+| Operation (tool) | Read / write | Google OAuth scope it needs | Tier | Within the approved read-only scope (OQ-08)? | Release 1 status |
+|---|---|---|---|---|---|
+| `calendar.read` (list events) | Read | `calendar.events.readonly` | R1 | **Yes** | Planned for Phase 5 |
+| `mail.search`, `mail.read` | Read | `gmail.readonly` | R1 | **Yes** | Planned for Phase 5 |
+| `sheets.read`, `drive.read` (user-selected files and folders) | Read | `spreadsheets.readonly` and `drive.readonly` (see the least-privilege note below) | R1 | **Yes** | Planned for Phase 5 |
+| `mail.draft`: draft **kept inside JARVIS**; the user copies or downloads it | No Google write | None | R2 (internal, reversible) | **Yes**: nothing is written to Google | Planned for Phase 5 |
+| `mail.create_gmail_draft`: push a draft into the user's Gmail drafts folder | **Write** | `gmail.compose` | R3 | **No.** It expands the approved scope | **Not registered.** Needs PO decision OQ-23 |
+| `mail.send` | **Write**: reaches other people | `gmail.send` or `gmail.compose` | R4 | **No** | **Not registered.** Needs PO decision OQ-23 |
+| Calendar event create or update, Sheets or Drive write | Write | Write scopes | – | No | Not offered in Release 1 |
+
+**Why `gmail.compose` matters.** Google's `gmail.compose` scope allows creating drafts **and sending mail**. If the PO approves draft creation in Gmail, the OAuth grant technically permits sending, even though JARVIS registers no send tool. The Tool Gateway is then the only control preventing a send. This is why OQ-23 treats draft creation and sending as one write-scope decision.
+
+**If the PO approves OQ-23 (draft creation only):**
+
 | Item | Design |
 |---|---|
-| Auth | OAuth 2.0 per user (Calendar read, Gmail read + draft compose, Sheets/Drive read-only). Refresh token envelope-encrypted in the `oauth_credential` table (lifecycle in §4.3.1) |
-| Operations | R1: `calendar.list_events`, `mail.search`, `mail.read`, `sheets.read_range`, `drive.read`; R3: `mail.create_gmail_draft` (drafts are first kept inside JARVIS as R2 `mail.draft`); R4: `mail.send` (approval + step-up) |
-| Note | Gmail restricted scopes require Google OAuth verification for external users. Internal-only use (≤ 100 test users) avoids the security assessment in R1 |
+| OAuth | `gmail.compose`, requested **incrementally** only when the user first chooses "Save to Gmail drafts", with a consent text that says the permission also allows sending |
+| Tool Gateway | `mail.create_gmail_draft` registered as R3: approval for every draft (the PO may self-approve, OQ-04); recipients and body shown in the preview; untrusted content highlighted; at most 1 draft per approval; rate limit 20 per user per day. `mail.send` stays unregistered unless the PO separately enables it |
+| Audit events | `tool.requested`, `approval.requested`, `approval.decided`, `tool.executed` (Gmail draft ID, recipient domains only, `args_hash`), `tool.failed` |
+| Kill switch | Disabling the tool, or revoking the incremental scope, stops further drafts |
+
+**Least privilege for Drive and Sheets.** Two scope options exist. (a) `drive.readonly` + `spreadsheets.readonly`: read-only at the scope level, but they cover all of the user's files; the connector restricts calls in code to the file and folder IDs the user selected. (b) `drive.file` with the Google Picker: access only to files the user picks, but the scope itself is write-capable. **Recommendation: (a)**, because it keeps the OAuth grant read-only, as OQ-08 requires. (b) would need a PO decision, because the grant would be write-capable.
+
+**Verification note.** Gmail and Drive read scopes are classed by Google as **restricted** scopes, and Calendar and Sheets read as **sensitive** (to be confirmed in V-12). What this means for the OAuth app type is in §4.3.2.
 
 #### 4.3.1 Google OAuth credential lifecycle (F-14)
 
@@ -134,14 +155,63 @@ stateDiagram-v2
 
 | Stage | Design |
 |---|---|
-| Consent | OAuth 2.0 authorisation code flow with PKCE and a `state` value bound to the user's session. Google Cloud project with an **internal / testing** consent screen (≤ 100 test users, risk R-13). Scopes are requested **incrementally**: Calendar read, Gmail read, Gmail compose (drafts only), Sheets/Drive read-only for selected files. Granted scopes are stored in `oauth_credential.scopes_granted` and shown to the user |
+| Consent | OAuth 2.0 authorisation code flow with PKCE and a `state` value bound to the user's session. Google Cloud project configured as decided in OQ-24 (§4.3.2; recommended: Internal user type). Scopes are requested **incrementally** and only from the §4.3 table: Calendar read, Gmail read, Sheets/Drive read-only for selected files. `gmail.compose` is requested only if the PO approves OQ-23. Granted scopes are stored in `oauth_credential.scopes_granted` and shown to the user |
 | Storage | Refresh token envelope-encrypted (KMS data key from the secrets CMK, encryption context `{tenant_id, user_id, connection_id}`) in `oauth_credential`; ciphertext only in the DB ([Data §10](JARVIS_Data_Architecture.md#10-per-user-oauth-credentials-f-14)). Recorded as ADR-018 (Proposed, OQ-22) because it clarifies the scope of ADR-010 |
 | Use | The credential broker decrypts the refresh token, obtains an access token (≈ 1 h) and keeps it in memory only. Tokens are injected into the Google connector at call time. They never appear in prompts, tool results, logs, traces or error messages |
 | Refresh and rotation | Refresh on demand when the access token expires. If Google returns a new refresh token, the stored ciphertext is replaced in the same transaction. `invalid_grant` → status `reauth_required`, the user is notified, and Google tools for that user are denied until reconnection. Unused credentials (no use for 90 days) prompt the user to confirm or disconnect |
 | Isolation | One credential per user and connection. A Google tool call always uses the credential of the **requesting user** (for scheduled jobs: the user who owns the schedule, `delegated = true`). Credentials are never shared between users or projects; RLS allows only the owner to read the row |
 | Disconnect and revocation | User "Disconnect": call Google's token revocation endpoint, delete the ciphertext, mark `revoked`. User offboarding and erasure revoke all of the user's credentials. Admin kill switch can revoke a connector for everyone. If revocation at Google fails, the ciphertext is still deleted and the failure is shown to the user so they can remove access in their Google account |
 | Audit events | `oauth.connect_started`, `oauth.connected` (scopes), `oauth.scope_added`, `oauth.refresh_failed`, `oauth.reauth_required`, `oauth.disconnected`, `oauth.revoked` (actor and reason), `oauth.revocation_failed`. KMS decrypt calls are logged in CloudTrail. No token values are ever audited |
-| Tests | Token redaction tests on logs and errors; cross-user access tests (user A's tool call must never use user B's credential); revoke-then-call test; `invalid_grant` handling |
+| Tests | Token redaction tests on logs and errors; cross-user access tests (user A's tool call must never use user B's credential); revoke-then-call test; `invalid_grant` handling. Full plan: V-12 in §4.3.2 |
+
+#### 4.3.2 Google OAuth app configuration (R2-09)
+
+The Round 1 text mixed up two different Google settings: the **user type** (Internal or External) and the **publishing status** (Testing or In production). They behave very differently. The descriptions below are Google's documented behaviour as understood at the time of writing. **V-12 confirms each point against Google's current documentation and a real test project before the PO decides OQ-24.**
+
+| Configuration | Who can authorise | Verification | Refresh tokens | Fit for JARVIS |
+|---|---|---|---|---|
+| **A. Internal** user type | Only accounts in the **same Google Workspace or Cloud Identity organisation** that owns the Google Cloud project | No Google app verification needed | Normal lifetime (see the expiry causes below) | **Best fit**, if all users and the business mailboxes and files are in one Workspace organisation |
+| **B. External, Testing** | Up to 100 listed test users, with any Google account | None; users see an "unverified app" screen | **Expire after 7 days** when the app requests more than basic scopes, so every user must reconnect weekly | **Not suitable for production.** Development and staging only |
+| **C. External, In production, unverified** | Any Google account, with an "unverified app" warning and a lifetime cap of 100 users for sensitive and restricted scopes | None, but the warning stays | Normal lifetime | Possible for a very small group using personal Google accounts; the warning screen and Google's policy for restricted scopes must be checked in V-12 |
+| **D. External, In production, verified** | Any Google account | Brand and scope verification. **Restricted scopes (Gmail, Drive read) also need an annual third-party security assessment, which costs money** | Normal lifetime | Disproportionate for Release 1 (PO + up to 10 staff, OQ-16) |
+
+**User populations.** Release 1 serves the PO and up to 10 staff (OQ-16). The data JARVIS must read lives in the Google accounts used for OnlyAI and Cow Bank business (OQ-08). The architect does not know whether these are Google Workspace accounts in one organisation or personal `@gmail.com` accounts. **This decides the configuration and is PO decision OQ-24.**
+
+**Recommendation (not approved).** **A (Internal)** if the business accounts are in one Workspace organisation. Otherwise **C** for the PO's own business account only during Release 1, with Gmail access postponed if V-12 shows that Google's policy does not allow it without verification. **B** is used only in development and staging.
+
+**Consent-screen configuration.** App name "JARVIS (private)", support e-mail and developer contact set to the PO's business addresses, a privacy-policy page describing Data §7, and **only** the scopes in the §4.3 table, requested incrementally.
+
+**Why a refresh token can stop working** (all handled by the `reauth_required` state in §4.3.1). Behaviour is confirmed in V-12.
+
+| Cause | Handling |
+|---|---|
+| The user revokes access in their Google account | `invalid_grant` → `reauth_required`; the user is notified |
+| The app is External and in **Testing** status (7-day expiry) | Not used in production (configuration B) |
+| The token is unused for about 6 months | 90-day usage reminder in §4.3.1; reconnect if it expires |
+| The user changes their password, for tokens that include Gmail scopes | `reauth_required` |
+| The per-account limit of live refresh tokens for one client is exceeded | One credential per user and connection; the old token is revoked when a new one is stored |
+| A Workspace admin restricts or removes access to the app | `reauth_required`; the admin is shown the reason |
+
+**Token protection, rotation, revocation and deletion** are unchanged from §4.3.1 and Data §10: envelope encryption with an encryption context, a new refresh token replacing the old ciphertext in one transaction, revocation at Google on disconnect, deletion of the ciphertext on disconnect, offboarding or erasure, and an admin kill switch.
+
+**Disconnection and reauthorisation.** Disconnect = revoke at Google, delete the ciphertext, mark `revoked`, deny Google tools for that user. Reauthorisation = the same consent flow with `access_type=offline` and `include_granted_scopes=true`; `prompt=consent` is used only when no refresh token was returned. Scopes the user did not grant again are removed from `scopes_granted`, and tools needing them are denied.
+
+**V-12 test plan.**
+
+| # | Step | Pass criterion |
+|---|---|---|
+| 1 | Create Google Cloud test projects for the candidate configurations (A, and B or C) | Consent screens show only the §4.3 scopes |
+| 2 | Connect a test account; record `scopes_granted` | Only the requested scopes are granted; the refresh token is stored only as ciphertext |
+| 3 | Configuration B: wait more than 7 days, then call a tool | `invalid_grant` → `reauth_required`; no tool call with a stale token |
+| 4 | Revoke access in the Google account, then call a tool | `reauth_required` within one call; the user is notified |
+| 5 | Disconnect in JARVIS | Revocation endpoint returns success; ciphertext deleted; the token no longer works at Google |
+| 6 | Change the account password (Gmail scope present) | Token invalidated → `reauth_required` |
+| 7 | Reconnect with incremental scope (if OQ-23 is approved: `gmail.compose`) | New scope recorded; old token replaced, not duplicated |
+| 8 | Cross-user test: user A's tool call while only user B is connected | Denied; B's credential never used |
+| 9 | Log, trace and error scan during steps 1–8 | No token values anywhere |
+| 10 | Read Google's current documentation on user types, verification, restricted-scope rules and refresh-token expiry | Each point in this section confirmed or corrected; result recorded as evidence |
+
+**Evidence:** test log, screenshots of the consent screens and Google settings, and the log-scan result, attached to the V-12 record (Open Questions §6).
 
 ### 4.4 Web search and fetch (Research)
 
@@ -179,16 +249,54 @@ The PO confirmed four business data sources (OQ-08). **All are read-only in Rele
 
 | Source | Connector | Access design |
 |---|---|---|
-| Google Sheets / Drive | Google connector (§4.3) | OAuth, `sheets.read` / `drive.readonly` limited to selected files or folders |
+| Google Sheets / Drive | Google connector (§4.3) | OAuth read-only scopes (`spreadsheets.readonly`, `drive.readonly`); calls limited in code to the files and folders the user selected |
 | Amazon Seller Central (OnlyAI) | `sellercentral` connector | SP-API (Login with Amazon OAuth); orders, inventory and settlement **reports** only |
 | Cow Bank app database | `cowbank-db` connector | Dedicated **read-only** PostgreSQL/MySQL user that can see only purpose-built **reporting views** (no raw PII columns unless needed). Reached over a private network path or a read-only reporting API. JARVIS never writes to it. If neither is possible, an interim scheduled export to Sheets is used (A-11) |
-| Gmail / Calendar | Google connector (§4.3) | Read + drafts; sending is R4 |
+| Gmail / Calendar | Google connector (§4.3) | Read-only. Drafts stay inside JARVIS (`mail.draft`). Creating Gmail drafts or sending needs PO decision OQ-23 |
 
 Numbers in reports are computed by code (SQL/sandboxed analytics), never by the LLM (risk R-07).
 
 ### 4.6 Speech (voice input)
 
-Speech-to-text behind the Model Gateway `transcribe()` port. **Decision (PO, OQ-12): Azure AI Speech** (the PO's existing account), English and Tamil, **voice input only**. Answers are shown as text. Spoken replies (TTS) are out of scope for Release 1. Because of the port, a self-hosted `whisper.cpp` (MIT) can be added later for privacy. The Azure key is stored in SSM like the other provider keys.
+Speech-to-text runs behind the Model Gateway `transcribe()` port. **Decision (PO, OQ-12): Azure AI Speech** (the PO's existing account), English and Tamil, **voice input only**. Answers are shown as text, and spoken replies (TTS) are out of scope for Release 1. Because of the port, a self-hosted `whisper.cpp` (MIT) can be added later for privacy. The Azure key is stored in SSM like the other provider keys.
+
+**Audio processing and transcript processing are separate (R2-03).** Security controls are in [Security §11.1](JARVIS_Security_Architecture.md#111-voice-input-privacy-r2-03). Voice stays disabled until the PO decides OQ-25 (Confidential audio to Azure).
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant W as jarvis-web
+    participant A as API speech relay
+    participant Z as Azure AI Speech
+    participant C as Chat path - Data 2.1
+    U->>W: Press and hold mic - consent already recorded
+    W->>A: Audio stream over TLS (max 60 s)
+    A->>A: Check consent, budget, rate limit, buffer in memory only
+    A->>Z: Real-time recognition, logging off
+    Z-->>A: Transcript
+    A->>A: Discard audio buffer, redact group D values in transcript
+    A-->>W: Transcript (not stored)
+    W->>U: Transcript placed in the input box for review and editing
+    U->>W: Press Send (or discard)
+    W->>C: Text message - normal sanitisation, classification, storage
+```
+
+**Explanation.** The **audio** goes to Azure and nowhere else: JARVIS holds it only in memory while it is relayed and never stores it. The **transcript** is not stored or sent to an LLM when it returns. It is placed in the user's input box, where the user can correct it or remove anything sensitive. Only when the user presses Send does it enter the normal chat path, where it is sanitised, classified and stored like any typed message.
+
+| Item | Design |
+|---|---|
+| Audio classification | Confidential by default; cannot be sanitised; sent only to the approved speech provider |
+| Transcript classification | Ordinary user text: Data §2.1–§2.2 apply after the user sends it |
+| Consent and disclosure | Per-user opt-in with a notice (Security §11.1); withdrawal turns the microphone button off |
+| Provider retention and processing | Azure resource in an India region; audio and transcript logging off; no training with JARVIS data. Microsoft's retention terms for real-time recognition are confirmed in the terms review and **V-14**, not assumed here |
+| Stored, transient or discarded | Audio: transient, discarded after the request. Transcript: discarded unless the user sends it |
+| Encryption and access | TLS on every hop; key in SSM, readable only by the speech adapter; only the user's own session |
+| Restricted data | Not supported in voice. Warned in the notice; group D values in the transcript are redacted and shown as redacted |
+| Limits | Maximum 60 s per utterance; 30 utterances per user per hour; STT cost metered (`cost_kind = stt`) |
+| Errors | Timeout (15 s), quota or provider error → the user sees "Voice is unavailable, please type". Any partial transcript is discarded. No silent retry with another provider |
+| Fallback | **No automatic fallback** to another speech provider, because none is approved for Confidential audio. Typing is always available. A self-hosted `whisper.cpp` fallback would need a separate decision |
+| Audit | `voice.consent_granted`, `voice.consent_withdrawn`, `voice.transcribed` (duration, language, outcome); never audio or text |
 
 ## 5. MCP architecture
 
@@ -277,7 +385,7 @@ Providers are **not fully interchangeable**. The Model Gateway separates a **por
 | Threat | Control |
 |---|---|
 | Credential leakage to the LLM | Credentials injected by the connector at execution time only; never in prompts, logs or tool results |
-| Over-privileged tokens | GitHub App per-repo permissions; OAuth minimal scopes; separate connections per project |
+| Over-privileged tokens | GitHub App per-repo permissions; Google read-only scopes only, with write scopes only after OQ-23 (§4.3); separate connections per project |
 | SSRF via web.fetch / MCP | JARVIS fetch connector: URL validation, private/metadata IP blocking, checked-IP connection (DNS rebinding), re-checked redirects, size limits (§4.4); MCP sidecars egress-limited |
 | Data exfiltration via provider-hosted search/fetch | Disabled when Confidential data is in context; fetch only user-supplied or search-result URLs; domain blocklist (§4.4) |
 | OAuth token theft or misuse | Envelope encryption with encryption context, per-user isolation, memory-only access tokens, revocation on disconnect (§4.3.1) |
@@ -285,6 +393,7 @@ Providers are **not fully interchangeable**. The Model Gateway separates a **por
 | Injection via external content | Untrusted wrapping, plan-then-execute, approvals for writes (Security §8) |
 | Supply chain (MCP servers, SDKs) | Pinned versions/digests, Dependabot/Renovate, SBOM, review before upgrade |
 | Rate-limit bans | Client-side rate limiting below provider limits; backoff |
+| Voice audio reaching the speech provider unsanitised | Per-user consent and disclosure, no storage, logging off at the provider, transcript reviewed by the user before sending (§4.6, Security §11.1) |
 
 ## 9. Integration dependencies
 
@@ -293,10 +402,10 @@ Providers are **not fully interchangeable**. The Model Gateway separates a **por
 | Model providers | Phase 1–2 | Provider accounts, API keys in SSM, provider terms review (S-05); data decision made (OQ-05: up to Confidential, Anthropic + OpenAI) |
 | Jira | Phase 2 (read-only, vertical slice); Phase 4 (writes) | Bot account API token (read) for Phase 2; Atlassian OAuth app and approval workflow (JARVIS-40) before writes |
 | GitHub | Phase 4 | GitHub App created in `OnlyAiOne` org; repo selection |
-| Google Workspace | Phase 5 | OAuth consent screen (internal app); `oauth_credential` table and credential broker (§4.3.1) |
+| Google Workspace | Phase 5 | OAuth app configuration decided (OQ-24) and validated (V-12); `oauth_credential` table and credential broker (§4.3.1); write scopes only if OQ-23 is approved |
 | Seller Central | Phase 5 | SP-API developer registration |
 | Cow Bank app DB | Phase 5 | Read-only DB user + reporting views on the Cow Bank app; network path |
-| Azure Speech | Phase 5 | Azure key in SSM |
+| Azure Speech | Phase 5 | Azure key in SSM; terms review and V-14 done; PO decision OQ-25 (Confidential audio to Azure) |
 | MCP | Phase 4 | Tool Gateway + registry (JARVIS-34) |
 | n8n | Not in R1; revisit Phase 5 (OQ-09) | Signed webhooks; internal automations only |
 | Web search | Phase 3 | Anthropic built-in web search tool enabled for the API key (OQ-13) |

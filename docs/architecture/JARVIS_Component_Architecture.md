@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.3 – Round 1 review remediation (F-01, F-07) |
+| Version | 0.4 – Round 2 review remediation (R2-01: queue role and job payload rules); Round 1: F-01, F-07 |
 | Status | Proposed – not approved |
 | Jira | JARVIS-13 (also JARVIS-18…24) |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
@@ -140,7 +140,7 @@ flowchart TB
 | audit | `audit_event` | `record(event)`; nightly `exportToS3()` | – | JARVIS-41 |
 | usage-cost | `usage_record`, `budget` | `meter()`, `checkBudget()` | – | JARVIS-49 |
 | notification | `notification` | `notify(user, template, data)` | SES | JARVIS-37 |
-| jobs | pg-boss schema | `enqueue()`, `schedule(cron)` | – | JARVIS-20 |
+| jobs | pg-boss schema (no RLS; separate `jarvis_queue` role; ID-only MAC-signed payloads; worker re-derives tenant/project context, [Data §8.5](JARVIS_Data_Architecture.md#85-background-jobs-and-the-pg-boss-queue-r2-01)) | `enqueue()`, `schedule(cron)` | – | JARVIS-20 |
 | config | `feature_flag`, `model_route` | `get(key)` | – | JARVIS-20 |
 
 ## 4. Frontend architecture (jarvis-web)

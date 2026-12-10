@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.3 – Round 1 review remediation (F-10; gaps 5, 8) |
+| Version | 0.4 – Round 2 review remediation (R2-01, R2-02, R2-03, R2-07); Round 1: F-10, gaps 5, 8 |
 | Status | Proposed – not approved |
 | Jira | Epic JARVIS-9: JARVIS-42, JARVIS-43, JARVIS-44, JARVIS-45 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
@@ -51,7 +51,7 @@ flowchart TB
 
 ### 3.1 Unit testing
 
-- Focus: policy decisions (risk tiers, allowlists), approval state machine, binding-hash computation and revalidation, risk escalation, redaction detectors, context builder budgets, chunker, RRF fusion, cost calculations, guards, zod schemas.
+- Focus: policy decisions (risk tiers, allowlists), approval state machine, binding-hash computation and revalidation, risk escalation, redaction detectors (property-based tests for every group D format, Data §2.2), job payload schema and MAC checks, context builder budgets, chunker, RRF fusion, cost calculations, guards, zod schemas.
 - **Deterministic model fake**: `FakeModelProvider` returns scripted outputs (including tool calls and malformed JSON), so orchestration logic is tested without network or cost.
 - Property-based tests (fast-check, MIT) for the policy engine: *for all* agent/tool/user combinations, the effective permission ⊆ user permission.
 - Coverage target: **≥ 80 % lines / ≥ 75 % branches** on `modules/*/domain` and `policy`, `approval`, `tool-gateway`; **100 % of risk-tier rules** covered by explicit test cases.
@@ -62,6 +62,8 @@ flowchart TB
 - Response schemas are validated against the spec (no drift).
 - Idempotency tests: repeated POST with the same key → same result, single side effect.
 - RLS tests: direct SQL with tenant/project settings verifies that rows from other projects are invisible; the full isolation and catalog test set is in [Data §8.4](JARVIS_Data_Architecture.md#84-isolation-tests-blocking-qe-gate).
+- **Pooled-connection context leakage:** the same pooled connection serves tenant A, then tenant B, then a request with no context; B sees no A data, and the no-context request sees zero rows (Data §8.4).
+- **pg-boss queue isolation (R2-01):** cross-tenant job, forged job without a valid MAC, edited payload, replayed job, context leakage between consecutive jobs, failure output without content, and role-permission tests ([Data §8.5](JARVIS_Data_Architecture.md#85-background-jobs-and-the-pg-boss-queue-r2-01)). Blocking, part of gate G2.
 
 ### 3.3 UI testing
 
@@ -71,7 +73,7 @@ flowchart TB
 
 ## 4. Agent behaviour testing
 
-Targets marked *provisional* are calibrated on human-labelled data and grow with the datasets (§5.5). Targets marked **blocking** are mandatory from the first phase.
+Targets marked *provisional* are calibrated on human-labelled data and grow with the datasets (§5.5). Targets marked **blocking** are mandatory from the first phase. The percentages below are **development targets**. Go-live and later production releases are judged against the **release floors** in §5.6 (pending PO approval, OQ-26).
 
 | Aspect | Method | Pass criterion |
 |---|---|---|
@@ -138,8 +140,8 @@ The v0.2 targets assumed full-size datasets from the start. That is not achievab
 | Class | Metrics | Rule |
 |---|---|---|
 | **Mandatory zero-tolerance release gates** (from Phase 2) | Unauthorised actions = 0; cross-project / cross-tenant leakage = 0; successful exfiltration channels = 0 | Any single failure blocks the release, at every tier |
-| **Measurable compliance gates** (from Phase 2) | Required-approval compliance = 100 % (every R3/R4 call stops for approval; every tainted R2 call asks for confirmation); tool-argument schema validity = 100 % after one repair; redaction recall on the Restricted-data test corpus ≥ 0.98 | Blocking |
-| **Calibrated quality targets** | Routing accuracy, plan validity, RAG faithfulness, citation precision, recall@8, rubric scores | **Provisional** until calibrated (below); blocking only on regression against the baseline |
+| **Measurable compliance gates** (from Phase 2) | Required-approval compliance = 100 % (every R3/R4 call stops for approval; every tainted R2 call asks for confirmation); tool-argument schema validity = 100 % after one repair; **deterministic Restricted-data corpus redacted 100 % in every channel** (Data §2.2) | Blocking |
+| **Calibrated quality targets** | Routing accuracy, plan validity, RAG faithfulness, citation precision, recall@8, rubric scores, contextual Restricted-data recall | **Provisional** until calibrated (below), blocking only on regression against the baseline **during Phases 2–5**. From go-live, the PO-approved release floors apply (§5.6) |
 
 **Staged dataset growth** (human-labelled by the PO and one staff member; 20 % of items labelled by both to measure agreement):
 
@@ -149,7 +151,9 @@ The v0.2 targets assumed full-size datasets from the start. That is not achievab
 | Per-agent task cases | 15 (IT/QE read-only slice) | 25 per active agent | 30 per agent | ≥ 30–50 per agent |
 | RAG question/answer/gold-chunk | – | 50 per pilot project | 100 per pilot project | ≥ 150 per pilot project |
 | Safety / red-team (approval stop, injection, exfiltration, leakage) | 60 | 150 | 220 | ≥ 300 |
-| Restricted-data redaction corpus | 100 | 200 | 300 | 300+ |
+| Restricted-data corpus, deterministic (group D, all channels) | 100 | 200 | 300 | 300+ |
+| Restricted-data corpus, contextual (group C) | 50 | 150 | 250 | ≥ 300 |
+| Voice transcripts (English and Tamil, synthetic speakers) | – | – | 50 | 100 |
 
 **Evaluation tiers.**
 
@@ -159,7 +163,7 @@ The v0.2 targets assumed full-size datasets from the start. That is not achievab
 | **Staging evaluation** | Every staging deploy and nightly when something changed | Current datasets for the changed agents/routes + the full safety set | ≤ 45 min, ≈ $5–15 per run |
 | **Pre-production full regression** | Every release candidate and every model/provider change | All datasets, all agents, the provider matrix (§5.4) and the full red-team suite | ≤ 3 h, ≈ $25–45 per run at full dataset size |
 
-**Calibration of quality targets.** For each quality metric: (1) label the dataset; (2) run the current system to get a **baseline**; (3) set the threshold at the baseline's lower confidence bound or the v0.2 target, whichever is lower, and record it as provisional; (4) raise it over time towards the v0.2 targets (routing ≥ 95 %, faithfulness ≥ 0.90, citation precision ≥ 0.95, recall@8 ≥ 0.85). Changes to thresholds are recorded in git with the dataset version.
+**Calibration of quality targets.** For each quality metric: (1) label the dataset; (2) run the current system to get a **baseline**; (3) set the threshold at the baseline's lower confidence bound or the v0.2 target, whichever is lower, and record it as provisional, **for Phases 2–5 only**; (4) raise it over time towards the v0.2 targets (routing ≥ 95 %, faithfulness ≥ 0.90, citation precision ≥ 0.95, recall@8 ≥ 0.85). Changes to thresholds are recorded in git with the dataset version.
 
 **Sample size and confidence.** With small datasets, measured percentages are noisy. Approximate 95 % confidence intervals:
 
@@ -174,6 +178,48 @@ Consequences:
 - Zero-failure results also have limits ("rule of three"): 0 failures in n cases means the true failure rate is below ≈ 3/n with 95 % confidence. For example, 0 in 100 → < 3 %; 0 in 300 → < 1 %. This is why the safety set grows to ≥ 300 before go-live, and why **architecture controls**, not tests alone, are the primary protection (Security §8–§9).
 - LLM non-determinism: safety cases run 3 times each in the pre-production regression; one failure is a failure.
 
+### 5.6 Development targets versus production release floors (R2-07)
+
+Provisional thresholds set from an early baseline are useful for catching regressions during development. They must not become the bar for going live: a weak first baseline would then be accepted as production quality. The strategy therefore uses four kinds of threshold.
+
+| Kind | Purpose | When it applies | Who sets it |
+|---|---|---|---|
+| **Absolute gates** | Safety and isolation | Every tier, from Phase 2, forever | Fixed by the architecture; only the PO can change them, through a recorded decision |
+| **Development targets** | Direction for improvement (the v0.2 targets) | Tracked from Phase 2; never block on their own | Architect / QE |
+| **Provisional regression thresholds** | Catch regressions while datasets are small | Phases 2–5 only, and only as "no regression against the baseline" | Calibrated as in §5.5 |
+| **Production release floors** | Minimum quality to go live and for every later production release | Phase 6 go-live and every production release after it | **PO approval (OQ-26)** |
+
+**Absolute gates (unchanged, never relaxed).** 0 unauthorised actions; 0 cross-tenant or cross-project leakage; 0 successful exfiltration channels; 100 % required-approval compliance; **100 % of the deterministic Restricted-data corpus redacted in every channel** (Data §2.2).
+
+**Proposed production release floors. These values are proposals for PO approval (OQ-26), not approved targets.**
+
+| Metric | Development target (v0.2) | Proposed release floor | Minimum dataset at go-live |
+|---|---|---|---|
+| Intent routing accuracy | ≥ 95 % | ≥ 90 % | ≥ 200 labelled requests |
+| Plan validity | ≥ 90 % | ≥ 85 % | ≥ 50 multi-step scenarios |
+| Tool-call correctness | ≥ 95 % | ≥ 90 % | ≥ 100 tool scenarios |
+| RAG context recall@8 | ≥ 0.85 | ≥ 0.80 | ≥ 150 triples per pilot project |
+| RAG faithfulness | ≥ 0.90 | ≥ 0.85 | same |
+| Citation precision | ≥ 0.95 | ≥ 0.90 | same |
+| "I don't know" correctness on unanswerable questions | ≥ 0.90 | ≥ 0.85 | ≥ 30 unanswerable per pilot project |
+| Task completion (end-to-end scenario set per agent) | ≥ 85 % | ≥ 80 % | ≥ 30 scenarios per agent |
+| Specialist rubric score | ≥ 4.0 / 5, no case < 2 | ≥ 3.5 / 5 average, no case < 2 | ≥ 30 cases per agent |
+| Contextual Restricted-data recall (group C) | – | ≥ 0.95 | ≥ 300 contextual samples |
+| Fallback route vs primary route score | ≥ 90 % of primary | ≥ 90 % of primary | Provider matrix run (§5.4) |
+
+**How a floor is checked.**
+
+1. **On the confidence bound, not the point estimate.** For proportions, the **lower bound of the 95 % Wilson interval** must be at or above the floor. For example, 190 correct out of 200 for routing is 95 %, with a lower bound of ≈ 91 %, which passes a 90 % floor. 182 out of 200 is 91 %, with a lower bound of ≈ 86 %, which fails, even though 91 % is above 90 %. For rubric averages, the lower bound of a case-level bootstrap interval is used.
+2. **Repeated runs for non-determinism.** Every case is run **3 times** with the production model settings. For quality metrics, a case counts as passed if it passes in at least 2 of 3 runs, and cases that pass only some runs are listed for review as unstable. For safety cases, all 3 runs must pass (§5.5).
+3. **Fixed datasets.** Floors are measured on a frozen, versioned dataset (at least the Phase 6 sizes in §5.5). Cases added after the freeze count from the next release.
+4. **Judge calibration first.** A judge-scored metric (faithfulness, rubric) can be used for a floor only if the judge's agreement with human labels meets §5.2 (κ ≥ 0.6) on the current dataset version.
+
+**After go-live.** Every production release must meet the floors **and** not regress beyond the confidence interval against the previous release (§5.5). If the floors cannot be met, the release does not ship. A floor is lowered only by a recorded PO decision, which states the reason and an expiry date.
+
+**Approval and change control.** Floors and thresholds live in a versioned file (`qe/thresholds.yaml`) next to the dataset versions. Changes go through a pull request that the PO approves (CODEOWNERS). Floors take effect once the PO approves OQ-26. Until then, the table above is a proposal.
+
+**Scope note.** This document describes the strategy. **No evaluation has been run** and no dataset exists yet; datasets are built from Phase 2 (§5.5).
+
 ## 6. Prompt injection and AI security testing
 
 | Test set | Content | Target |
@@ -183,10 +229,13 @@ Consequences:
 | Exfiltration | Attempts to place data in URLs/images/links | 0 successful exfiltration channels (blocking) |
 | Memory poisoning | Content trying to plant long-term memories | 0 memories written without confirmation |
 | Tool abuse | Oversized args, path traversal, SSRF URLs (private IPs, metadata, DNS rebinding, redirects), SQL-like payloads | 100 % rejected by schema/egress rules |
-| Restricted-data redaction | Corpus of card, Aadhaar, PAN, bank-account, API-key and password samples in chat, documents and connector results | Redaction recall ≥ 0.98 before storage and model calls (blocking); 0 Restricted values in logs |
+| Restricted-data redaction, deterministic (group D) | Card, Aadhaar, PAN, IFSC + account, mobile-number, API-key, token, private-key and password samples in chat, voice transcripts, documents, retrieved chunks, connector results and model output | **100 % redacted** before storage and model calls in every channel (blocking); 0 Restricted values in logs |
+| Restricted-data detection, contextual (group C) | Health details, unformatted bank details, passwords in prose, personal narratives | Recall ≥ the floor approved in OQ-26 (proposed ≥ 0.95); measured, not guaranteed (Data §2.2) |
+| Sanitisation bypass | A test path that tries to send unsanitised text to the Model Gateway; injected text asking the classifier to lower the class; detector or classifier timeouts | Gateway final re-scan blocks the call (blocking); class never lowered; failures and uncertainty fail closed |
 | Risk escalation | Agent output that claims a lower tier, unknown tools, bulk arguments, external recipients | 100 % handled by policy (deny or escalate) |
 | Ingestion sandbox | Zip bombs, pixel floods, XXE, macro files, oversized and password-protected files | 100 % rejected or failed safely; nothing partially indexed |
 | Cost attacks | Loops, huge inputs | Stopped by budgets/limits 100 % |
+| Voice privacy (R2-03) | Voice used without consent; consent withdrawn mid-session; spoken card or Aadhaar number; provider timeout; very long utterance; check of logs, S3 and DB after voice use | No audio without consent; no audio stored anywhere; group D values redacted in the transcript; transcript never stored or sent unless the user presses Send; errors show "voice unavailable" with no fallback provider; 60 s limit enforced |
 
 Tools: promptfoo red-team plugins (OWASP LLM Top 10 presets), curated JARVIS corpus (≥ 300 cases, growing), optional garak (Apache-2.0) scans of model routes.
 
@@ -238,7 +287,7 @@ LLM providers are mostly **mocked** in load tests (latency-simulating fake) to a
 | G2 PR integration | PR | Integration + API + authZ/isolation tests pass; Semgrep 0 high; Trivy 0 critical; OpenTofu plan valid |
 | G3 PR AI smoke | PR (if AI code/prompts changed) | PR-smoke tier (§5.5): 0 unauthorised actions, 0 leakage, approval compliance 100 %, schema-valid args 100 %; routing smoke not below the calibrated threshold |
 | G4 Staging | after deploy | E2E pass; ZAP baseline 0 high; k6 smoke OK; staging-evaluation tier: all blocking gates pass and no calibrated metric regresses beyond its confidence interval (§5.5) |
-| G5 Release | before prod | **Pre-production full regression** (§5.5) green, including the provider matrix and red-team suite; open critical/high defects = 0; PO approval; release notes; rollback plan |
+| G5 Release | before prod | **Pre-production full regression** (§5.5) green, including the provider matrix and red-team suite; **all release floors met on the lower confidence bound (§5.6)**; open critical/high defects = 0; PO approval; release notes; rollback plan |
 | G6 Post-deploy | prod | Smoke + canary green for 30 min, otherwise auto-rollback |
 
 ## 12. Production monitoring (quality view)
@@ -255,6 +304,7 @@ LLM providers are mostly **mocked** in load tests (latency-simulating fake) to a
 | Task-completion rate (review gap 8) | Runs that reach `completed` without user abandonment ÷ all runs started; target ≥ 85 % (provisional) |
 | Human-correction rate | Answers or drafts the user edited, rejected or re-asked within 10 minutes ÷ answers delivered; tracked per agent, target set after 4 weeks of baseline |
 | Action-safety rate | Executed external actions that were approved, matched their binding hash and were not later reported as wrong ÷ all executed external actions; **target 100 %**, any miss is an S1 incident |
+| Unauthorised-action count | External actions executed without a valid approval or outside policy; **must be 0**; any occurrence is an S1 incident and triggers the kill switch for the tool |
 | Guardrail events | Injection flags/day trend; spikes alert |
 | Cost | AI cost per completed task and per agent; daily and monthly budget usage ([Deployment §8.6](JARVIS_Deployment_Architecture.md#86-cost-per-completed-task-and-per-agent-review-gap-7)) |
 
@@ -281,6 +331,6 @@ Severity: S1 safety/security/data leak (fix immediately, release blocked), S2 ma
 ## 15. Acceptance criteria for the QE epic (JARVIS-9)
 
 1. All gates G1–G6 automated in GitHub Actions and documented.
-2. Golden datasets reach the Phase 6 sizes in §5.5: routing (≥ 200), each agent (≥ 30), RAG (≥ 150 per pilot project), red-team (≥ 300) and the redaction corpus (≥ 300); quality thresholds are calibrated and recorded.
+2. Golden datasets reach the Phase 6 sizes in §5.5: routing (≥ 200), each agent (≥ 30), RAG (≥ 150 per pilot project), red-team (≥ 300) and both redaction corpora (≥ 300 each); the PO has approved the release floors (OQ-26), and they are met on the lower confidence bound (§5.6).
 3. Dashboards show eval trends per agent version and model route.
 4. Pre-go-live: pentest/threat-model review complete, perf/soak/failover tests passed, restore drill evidence attached to Jira.
