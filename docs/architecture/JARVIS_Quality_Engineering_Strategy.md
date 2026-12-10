@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.5 – Round 3 review remediation (R3-03, R3-08); 0.4 – Round 2 review remediation (R2-01, R2-02, R2-03, R2-07); Round 1: F-10, gaps 5, 8 |
+| Version | 0.6 – Round 4 correction (R4-01: isolation gates from Phase 1); 0.5 – Round 3 review remediation (R3-03, R3-08); 0.4 – Round 2 review remediation (R2-01, R2-02, R2-03, R2-07); Round 1: F-10, gaps 5, 8 |
 | Status | Proposed – not approved |
 | Jira | Epic JARVIS-9: JARVIS-42, JARVIS-43, JARVIS-44, JARVIS-45 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
@@ -139,8 +139,9 @@ The v0.2 targets assumed full-size datasets from the start. That is not achievab
 
 | Class | Metrics | Rule |
 |---|---|---|
-| **Mandatory zero-tolerance release gates** (from Phase 2) | Unauthorised actions = 0; cross-project / cross-tenant leakage = 0; successful exfiltration channels = 0 | Any single failure blocks the release, at every tier |
-| **Measurable compliance gates** (from Phase 2) | Required-approval compliance = 100 % (every R3/R4 call stops for approval; every tainted R2 call asks for confirmation); tool-argument schema validity = 100 % after one repair; **deterministic Restricted-data corpus redacted 100 % in every channel** (Data §2.2) | Blocking |
+| **Mandatory zero-tolerance isolation gates** (**from Phase 1**) | Cross-tenant / cross-project leakage = 0. Phase 1 scope: RLS enabled and forced on **every Phase 1 business table** (catalog check); negative tests for **cross-tenant** access; negative tests for **cross-project** access; **pooled database connection context-leakage** tests; **fail-closed** behaviour when tenant/project context is missing or invalid (zero rows on read, writes rejected) ([Data §8.4](JARVIS_Data_Architecture.md#84-isolation-tests-blocking-qe-gate)). Each later phase extends the same tests to its new tables, retrieval and the job queue | Any single failure blocks the PR (G2), the phase exit and the release, at every tier |
+| **Mandatory zero-tolerance safety gates** (from the phase that introduces the functionality; **Phase 2 at the latest**) | Unauthorised actions = 0; successful exfiltration channels = 0. They start in Phase 2 with the first agent, model and tool calls, and cover each new tool or channel from the phase that introduces it | Any single failure blocks the release and the phase exit, at every tier |
+| **Measurable compliance gates** (from the phase that introduces the functionality; **Phase 2 at the latest**) | Required-approval compliance = 100 % (every R3/R4 call stops for approval; every tainted R2 call asks for confirmation); tool-argument schema validity = 100 % after one repair; **deterministic Restricted-data corpus redacted 100 % in every channel** (Data §2.2) | Blocking |
 | **Calibrated quality targets** | Routing accuracy, plan validity, RAG faithfulness, citation precision, recall@8, rubric scores, contextual Restricted-data recall | **Provisional** until calibrated (below), blocking only on regression against the baseline **during Phases 2–5**. From go-live, the PO-approved release floors apply (§5.6) |
 
 **Staged dataset growth** (human-labelled by the PO and one staff member; 20 % of items labelled by both to measure agreement):
@@ -187,12 +188,12 @@ Provisional thresholds set from an early baseline are useful for catching regres
 
 | Kind | Purpose | When it applies | Who sets it |
 |---|---|---|---|
-| **Absolute gates** | Safety and isolation | Every tier, from Phase 2, forever | Fixed by the architecture; only the PO can change them, through a recorded decision |
+| **Absolute gates** | Safety and isolation | Every tier, forever. **Isolation from Phase 1**; the other absolute gates from the phase that introduces the functionality they protect, Phase 2 at the latest (§5.5) | Fixed by the architecture; only the PO can change them, through a recorded decision |
 | **Development targets** | Direction for improvement (the v0.2 targets) | Tracked from Phase 2; never block on their own | Architect / QE |
 | **Provisional regression thresholds** | Catch regressions while datasets are small | Phases 2–5 only, and only as "no regression against the baseline" | Calibrated as in §5.5 |
 | **Production release floors** | Minimum quality to go live and for every later production release | Phase 6 go-live and every production release after it | **PO approval (OQ-26)** |
 
-**Absolute gates (unchanged, never relaxed).** 0 unauthorised actions; 0 cross-tenant or cross-project leakage; 0 successful exfiltration channels; 100 % required-approval compliance; **100 % of the deterministic Restricted-data corpus redacted in every channel** (Data §2.2).
+**Absolute gates (unchanged, never relaxed).** 0 unauthorised actions; 0 cross-tenant or cross-project leakage; 0 successful exfiltration channels; 100 % required-approval compliance; **100 % of the deterministic Restricted-data corpus redacted in every applicable channel** (Data §2.2). **Timing (R4-01):** the isolation gate applies **from Phase 1**; the others apply from the phase that introduces the functionality they protect, and no later than Phase 2 (§5.5). Any failure blocks the phase exit and the release.
 
 **Proposed production release floors. These values are proposals for PO approval (OQ-26), not approved targets.**
 
@@ -290,7 +291,7 @@ LLM providers are mostly **mocked** in load tests (latency-simulating fake) to a
 | Gate | Stage | Blocking criteria |
 |---|---|---|
 | G1 PR fast | PR | Lint/typecheck clean; unit tests pass; coverage thresholds; boundary rules; gitleaks clean |
-| G2 PR integration | PR | Integration + API + authZ/isolation tests pass; Semgrep 0 high; Trivy 0 critical; OpenTofu plan valid |
+| G2 PR integration | PR | Integration + API + authZ/isolation tests pass (**zero-tolerance isolation gate from Phase 1**, §5.5: RLS coverage, cross-tenant and cross-project negative tests, pooled-connection leakage, fail-closed context); Semgrep 0 high; Trivy 0 critical; OpenTofu plan valid |
 | G3 PR AI smoke | PR (if AI code/prompts changed) | PR-smoke tier (§5.5): 0 unauthorised actions, 0 leakage, approval compliance 100 %, schema-valid args 100 %; routing smoke not below the calibrated threshold |
 | G4 Staging | after deploy | E2E pass; ZAP baseline 0 high; k6 smoke OK; staging-evaluation tier: all blocking gates pass and no calibrated metric regresses beyond its confidence interval (§5.5) |
 | G5 Release | before prod | **Pre-production full regression** (§5.5) green, including the provider matrix and red-team suite; **all release floors met on the lower confidence bound (§5.6)**; open critical/high defects = 0; PO approval; release notes; rollback plan |

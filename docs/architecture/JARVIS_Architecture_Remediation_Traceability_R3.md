@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Version | 1.1 – adds the Round 3 findings R3-01…R3-10 (§6) and the document change log (§7); 1.0 – Round 1 and Round 2 |
+| Version | 1.2 – adds the follow-up corrections R4-01…R4-03 (§8); 1.1 – adds the Round 3 findings R3-01…R3-10 (§6) and the document change log (§7); 1.0 – Round 1 and Round 2 |
 | Date | 2026-12-10 |
 | Status | **Proposed – not approved.** Prepared for the Product Owner's review and the independent Round 3 review. **Architecture approval has not been granted** |
 | Author | Claude (Solution Architect, architecture documentation owner) |
@@ -121,4 +121,16 @@ Source: independent Round 3 review of commit `302d63f`. Only documentation chang
 | JARVIS_Architecture_Decision_Records.md | 0.5 | Wording of the ADR-014 queue clarification only; decision unchanged (R3-06) |
 | JARVIS_Round3_Architecture_Review_Summary.md | 1.1 | Static documentation checks vs technical validation (R3-07) |
 | JARVIS_Architecture_Remediation_Traceability_R3.md | 1.1 | This section and §7; queue wording in §5 (R3-06) |
+
+## 8. Follow-up corrections R4-01 to R4-03 (review of commit `7dbb356`)
+
+Documentation only; no test, evaluation, validation or Jira change.
+
+| ID | Original finding | Change made | Updated document and section | Status | Remaining risk |
+|---|---|---|---|---|---|
+| **R4-01** | QE started the zero-tolerance gates in Phase 2, while Roadmap Phase 1 already required isolation tests | Isolation is a zero-tolerance gate **from Phase 1** (RLS coverage of every Phase 1 business table, cross-tenant and cross-project negative tests, pooled-connection leakage, fail-closed context); any failure blocks the PR, phase exit and release. Other absolute gates apply from the phase that introduces their functionality, Phase 2 at the latest. No requirement weakened | [QE §5.5](JARVIS_Quality_Engineering_Strategy.md#55-staged-datasets-evaluation-tiers-and-statistical-confidence-f-10) (gate classes), [QE §5.6](JARVIS_Quality_Engineering_Strategy.md#56-development-targets-versus-production-release-floors-r2-07) (threshold table, absolute gates), [QE §11](JARVIS_Quality_Engineering_Strategy.md#11-cicd-quality-gates) (G2); [Roadmap Phase 1](JARVIS_Implementation_Roadmap.md#phase-1--platform-foundation-epics-jarvis-2-jarvis-8-partial-jarvis-10-partial-jarvis-9-partial) (testing, exit criteria) | **Addressed** | Tests not yet written or run (V-02, V-13 and the Phase 1 isolation suite) |
+| **R4-02** | S-10 mapped only to JARVIS-44 | S-10 → **JARVIS-44 and JARVIS-45**; proposal only. S-04, S-06, S-09, S-11, S-21, S-23, S-24, S-26 unchanged from R3-10 | [Roadmap §4.2](JARVIS_Implementation_Roadmap.md#42-gaps-found--suggested-additions-for-chatgpt--jira-governance-to-decide) | **Addressed** | PO authorisation of the Jira proposals pending |
+| **R4-03** | Summary said all documents were at 0.4 | Version row corrected; version table added, checked against the headers | [Round 3 summary §8, §8.1](JARVIS_Round3_Architecture_Review_Summary.md#81-document-versions-checked-against-the-headers-r4-03) | **Addressed** | – |
+
+Change log: QE Strategy 0.6 (R4-01); Roadmap 0.6 (R4-01, R4-02); Round 3 Summary 1.2 (R4-03); this matrix 1.2.
 

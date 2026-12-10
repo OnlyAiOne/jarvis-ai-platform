@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Version | 1.1 – wording on checks and validations clarified after the Round 3 review (R3-07) |
+| Version | 1.2 – version reporting corrected (R4-03); 1.1 – wording on checks and validations clarified after the Round 3 review (R3-07) |
 | Date | 2026-12-10 |
 | Status | **Proposed – not approved.** Prepared for the independent Round 3 review and the Product Owner. **Architecture approval has not been granted, and this document does not grant it** |
 | Author | Claude (Solution Architect) |
@@ -109,7 +109,27 @@ These checks examine the **documents only**. "Passed" below means the document c
 | WAF shown as conditional in all four diagrams with a WAF node | Done |
 | No validation marked Passed; no test claimed as executed | Confirmed |
 | Jira suggestions do not duplicate JARVIS-11…49 | Round 2 adds no new suggestion; merged items name existing stories |
-| Version lines of all 12 documents at 0.4 | Done |
+| Version lines | **Corrected (R4-03):** the documents are not all at the same version; see the table below, checked against the actual headers |
+
+### 8.1 Document versions (checked against the headers, R4-03)
+
+| Document | In the Round 3 review pack (commit `302d63f`) | After Round 3 remediation (commit `7dbb356`) | Current (Round 4 corrections) |
+|---|---|---|---|
+| Solution Architecture Document | 0.4 | 0.5 | 0.5 |
+| System Context | 0.4 | 0.5 | 0.5 |
+| Component Architecture | 0.4 | 0.5 | 0.5 |
+| Agent Architecture | 0.4 | 0.4 (not affected) | 0.4 |
+| Data Architecture | 0.4 | 0.5 | 0.5 |
+| Integration Architecture | 0.4 | 0.5 | 0.5 |
+| Security Architecture | 0.4 | 0.5 | 0.5 |
+| Deployment Architecture | 0.4 | 0.5 | 0.5 |
+| Quality Engineering Strategy | 0.4 | 0.5 | **0.6** (R4-01) |
+| Architecture Decision Records | 0.4 | 0.5 | 0.5 |
+| Implementation Roadmap | 0.4 | 0.5 | **0.6** (R4-01, R4-02) |
+| Open Questions and Assumptions | 0.4 | 0.5 | 0.5 |
+| Round 3 Review Summary (this document) | 1.0 | 1.1 | **1.2** (R4-03) |
+| Round 3 Traceability Matrix | 1.0 | 1.1 | **1.2** (R4 record) |
+| Round 1 Traceability Matrix (historical) | 1.0 | 1.0 | 1.0 |
 
 ## 9. Recommended verdict for the Round 3 review
 

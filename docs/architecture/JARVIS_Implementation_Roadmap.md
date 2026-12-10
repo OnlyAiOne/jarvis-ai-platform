@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.5 – Round 3 review remediation (R3-09, R3-10); 0.4 – Round 2 review remediation (R2-04, R2-07, R2-08); Round 1: F-11, gap 9 |
+| Version | 0.6 – Round 4 corrections (R4-01 Phase 1 isolation gate, R4-02 S-10 mapping); 0.5 – Round 3 review remediation (R3-09, R3-10); 0.4 – Round 2 review remediation (R2-04, R2-07, R2-08); Round 1: F-11, gap 9 |
 | Status | Proposed – not approved. PO answered OQ-01…16 on 2026-12-09; questions OQ-17…26 are open (PENDING PO APPROVAL); development starts only after formal architecture approval |
 | Jira | Project `JARVIS`: Epics JARVIS-1…10, Stories JARVIS-11…49 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
@@ -79,9 +79,9 @@ Durations are for one developer with AI assistance and will be re-estimated by J
 | Dependencies | Phase 0 approval; AWS accounts in ap-south-1 (OQ-07 decided); private repo `OnlyAiOne/jarvis-ai-platform` created (OQ-02 decided); provider API terms review (S-05) |
 | Architecture prerequisites | ADR-001, 002, 006, 008, 009, 010, 013, 014, 015 accepted |
 | Development activities | Scaffold; module boundaries lint; DB schema v1 (tenant, project, user, role, pseudonym, audit, config) with roles and forced RLS; OIDC flow; transaction-scoped RLS context interceptor; OpenTofu modules (VPC, ECS, internal ALB + CloudFront VPC origin, RDS, S3, CloudFront, Cognito, KMS, security account); GitHub OIDC role; spikes V-01 (LangGraph durability), V-03 (VPC origin), V-09 (state encryption) and V-13 (pg-boss with split roles); remaining V-07 price checks before AWS resources are created |
-| Testing activities | Unit + integration (Testcontainers) setup; authZ matrix & RLS isolation tests; gitleaks/Semgrep/Trivy in CI; Playwright login smoke |
+| Testing activities | Unit + integration (Testcontainers) setup; authZ matrix; **zero-tolerance isolation gate (QE §5.5)**: RLS coverage of every Phase 1 business table, cross-tenant and cross-project negative tests, pooled-connection context-leakage tests, fail-closed tests for missing or invalid context; gitleaks/Semgrep/Trivy in CI; Playwright login smoke |
 | Deliverables | Staging URL with login + empty project list; CI pipeline G1–G2; runbook: deploy & rollback |
-| Exit criteria | MFA login works; RLS policies for all v1 tables with the catalog and isolation tests of Data §8.4 passing; audit chain and signed checkpoints verify; origin protection in staging tested; OpenTofu state encrypted (Security §6.1); deploy to staging from `main` in < 15 min; G1–G2 enforced |
+| Exit criteria | MFA login works; RLS policies for all v1 tables with the catalog and isolation tests of Data §8.4 passing, **0 isolation failures** (zero-tolerance gate from Phase 1, QE §5.5; any failure blocks the phase exit); audit chain and signed checkpoints verify; origin protection in staging tested; OpenTofu state encrypted (Security §6.1); deploy to staging from `main` in < 15 min; G1–G2 enforced |
 | Risks | AWS setup effort; IaC learning curve → use small, proven modules |
 
 ### Phase 2 – Vertical slice: orchestration core, chat and a read-only IT/QE workflow (Epics JARVIS-3, JARVIS-7, JARVIS-5 partial, JARVIS-6 partial, JARVIS-8 partial)
@@ -216,7 +216,7 @@ The last column records the **Jira governance recommendation from the independen
 | S-08 | Amazon Seller Central read-only connector (SP-API reports) | Story | JARVIS-6 | Business Ops agent depends on it (OQ-08) | **New Story** |
 | S-19 | Cow Bank app DB read-only connector (read-only user + reporting views) | Story | JARVIS-6 | Confirmed source (OQ-08); needs work on the Cow Bank app side too | **New Story** |
 | S-09 | Web search/fetch tool with SSRF protection | Story | JARVIS-6 | Research agent dependency | Merge into **JARVIS-28 and JARVIS-34** (Round 3) |
-| S-10 | Golden datasets creation (routing, per-agent, RAG, red-team, redaction corpora) | Task(s) | JARVIS-9 | Evals need curated data; sizeable effort | Merge (suggested: JARVIS-44) |
+| S-10 | Golden datasets creation (routing, per-agent, RAG, red-team, redaction corpora) | Task(s) | JARVIS-9 | Evals need curated data; sizeable effort | Merge into **JARVIS-44** (evaluation datasets) **and JARVIS-45** (red-team corpus) (R4-02) |
 | S-11 | Run Inspector / LLM trace viewer | Story | JARVIS-3 / JARVIS-10 | Observability decision ADR-011 | Merge into **JARVIS-24**; JARVIS-48 only for operational monitoring (Round 3) |
 | S-12 | Scheduled jobs & notifications (briefing at 07:00, approval notifications) | Story | JARVIS-2 / JARVIS-7 | Needed by Executive agent and approvals | Merge (suggested: JARVIS-25 and JARVIS-37) |
 | S-13 | Kill switches (disable agent/tool/all writes) | Story | JARVIS-8 | Operational safety control | Merge (suggested: JARVIS-40) |
@@ -233,7 +233,7 @@ The last column records the **Jira governance recommendation from the independen
 | S-25 | Google OAuth credential lifecycle and app configuration (connect, refresh, revoke, audit, OQ-24) | Story | JARVIS-6 | Round 1 F-14; Round 2 R2-09 | Merge into S-07 |
 | S-26 | Provider conformance test suite and capability matrix | Task | JARVIS-3 / JARVIS-9 | Round 1 review F-13 | Merge into **JARVIS-44 and JARVIS-42** (Round 3) |
 
-**Round 3 corrected the merge targets** of S-04, S-06, S-09, S-11, S-21, S-23, S-24 and S-26 to the mappings recommended by the independent review (R3-10). No new suggestion and no Jira change. **Round 2 adds no new suggestions**, to avoid duplicates. Its work folds into items already listed: queue isolation into S-21; sanitisation non-bypass and the redaction corpora into JARVIS-41 and S-10; voice consent and privacy into JARVIS-36; Google scope and app configuration into S-07/S-25; release floors into JARVIS-44; validations into the story of the phase in which each runs (Open Questions §6).
+**Round 3 corrected the merge targets** of S-04, S-06, S-09, S-11, S-21, S-23, S-24 and S-26 to the mappings recommended by the independent review (R3-10), and the follow-up review added JARVIS-45 to S-10 (R4-02). No new suggestion and no Jira change. **Round 2 adds no new suggestions**, to avoid duplicates. Its work folds into items already listed: queue isolation into S-21; sanitisation non-bypass and the redaction corpora into JARVIS-41 and S-10; voice consent and privacy into JARVIS-36; Google scope and app configuration into S-07/S-25; release floors into JARVIS-44; validations into the story of the phase in which each runs (Open Questions §6).
 
 ### 4.3 Dependency notes for Jira
 
