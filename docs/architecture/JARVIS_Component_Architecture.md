@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.1 – Draft for review |
-| Status | Proposed |
+| Version | 0.3 – Round 1 review remediation (F-01, F-07) |
+| Status | Proposed – not approved |
 | Jira | JARVIS-13 (also JARVIS-18…24) |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
 
@@ -177,9 +177,10 @@ sequenceDiagram
     W->>A: POST /v1/conversations/{id}/messages (JWT)
     A->>I: validate JWT, check project membership
     I-->>A: principal + roles
-    A->>G: checkInput(message)
-    G-->>A: ok / flagged (flags stored, not blocking unless policy says)
-    A->>O: startRun(normalized request)
+    A->>G: sanitise(message) in memory: detect + redact Restricted data, classify
+    G-->>A: sanitised text, data class, injection flags
+    A->>A: persist sanitised message only (never the raw text)
+    A->>O: startRun(normalized request with sanitised text)
     O->>O: classify intent (small model)
     alt Estimated run under 60 s
         O-->>A: runId (executes in API process)
@@ -194,7 +195,7 @@ sequenceDiagram
     W-->>U: Streamed answer with citations
 ```
 
-**Explanation.** The API answers fast with a `runId`. The browser then follows the run over Server-Sent Events. Short runs execute in the API process. Long runs execute in the worker. Both use the same orchestrator code and the same LangGraph checkpoint store, so a run can **pause** (for example, waiting for an approval) and **resume** in either process. The normalised request contract is in [Agent §4](JARVIS_Agent_Architecture.md#4-agent-request-and-response-contracts).
+**Explanation.** The message is sanitised **in memory** before anything is stored or sent to a model: Restricted data is redacted, the data class is set and injection flags are attached ([Data §2.1](JARVIS_Data_Architecture.md#21-ingress-sanitisation-classify-and-redact-before-storage-or-model-use-f-01)). Only the sanitised text is persisted. The API then answers fast with a `runId`. The browser then follows the run over Server-Sent Events. Short runs execute in the API process. Long runs execute in the worker. Both use the same orchestrator code and the same LangGraph checkpoint store, so a run can **pause** (for example, waiting for an approval) and **resume** in either process. The normalised request contract is in [Agent §4](JARVIS_Agent_Architecture.md#4-agent-request-and-response-contracts).
 
 ## 6. API design and contracts
 
@@ -289,10 +290,10 @@ flowchart TB
 | Validation | One repair attempt in which the agent sees the validation error | Prevents infinite loops |
 | Policy / approval | Never retried | User sees the reason |
 | Budget | Hard stop or downgrade, per configuration | Admin is notified |
-| Crash | LangGraph checkpoint after each node + pg-boss at-least-once delivery | Tool calls are **idempotent** (idempotency key = `runId:stepId:toolCallIndex`) so a replay never repeats an external write |
+| Crash | LangGraph checkpoint at each step boundary + pg-boss at-least-once delivery (single runner per run) | A node that was running is executed again after recovery, so tool calls are **idempotent** (idempotency key = `runId:stepId:toolCallIndex`) and unknown outcomes are reconciled; a replay never repeats an external write. Conditions C1–C8: [Agent §2.2](JARVIS_Agent_Architecture.md#22-checkpoint-durability-and-recovery-conditions-f-07) |
 | Poison job | Dead-letter queue after 3 deliveries | Alarm + replay command |
 
-**Write safety rule:** external writes (R2+) are executed **at most once**. The tool-gateway writes a `tool_call` row with status `executing` *before* it calls the connector and checks for an existing row with the same idempotency key. After a crash, an `executing` row with an unknown outcome is marked `needs_reconciliation`. The connector then reads back the external state (for example, "does the Jira issue with this label exist?") before deciding whether to retry.
+**Write safety rule:** writes (R2+) are executed **at most once**. The tool-gateway writes a `tool_call` row with status `executing` *before* it calls the connector and checks for an existing row with the same idempotency key. After a crash, an `executing` row with an unknown outcome is marked `needs_reconciliation`. The connector then reads back the external state (for example, "does the Jira issue with this label exist?") before deciding whether to retry.
 
 Timeouts: model call 120 s (streaming), connector call 30 s, whole interactive run 10 min, background run 60 min. Each run also has a step budget (max 25 graph steps) to stop runaway loops.
 

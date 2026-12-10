@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.2 – PO answers recorded |
-| Status | All 16 open questions answered by the Product Owner on 2026-12-09; awaiting independent ChatGPT review |
+| Version | 0.3 – Round 1 review remediation |
+| Status | OQ-01…16 answered by the PO on 2026-12-09. **OQ-17…22 are new and open.** Awaiting the independent Round 2 review |
 | Jira | JARVIS-11, JARVIS-17 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
 
@@ -27,7 +27,7 @@ The Product Owner answered each question individually on **2026-12-09**.
 | OQ-12 | Voice support | **Voice input via Azure Speech** (English + Tamil); answers shown as text; no spoken replies in Release 1 | Phase 5 | Integration §4.6 |
 | OQ-13 | Web search provider | **AI provider's built-in web search/fetch tool** (Anthropic), billed per search | Phase 3 | Integration §4.4 |
 | OQ-14 | Monthly LLM budget cap (prod) | **$150/month hard cap**, alerts at 50/80/100 % | Phase 2 | Deployment §8.4 |
-| OQ-15 | Production configuration at go-live | **Lean first** (≈ $110–130/month: Single-AZ RDS, 1 API task, fck-nat, no WAF); upgrade to the full configuration when real business use starts | Phase 6 | Deployment §8.3 |
+| OQ-15 | Production configuration at go-live | **Lean first** (Single-AZ RDS, 1 API task, fck-nat, no WAF; estimated then at ≈ $110–130/month, revised to ≈ $115–160 after the Round 1 review); upgrade to the full configuration when real business use starts. *Proposed change PC-01 (WAF in the pilot) is open as OQ-19* | Phase 6 | Deployment §8.3 |
 | OQ-16 | Release 1 users | **PO + up to 10 staff**, each limited to assigned projects | Phase 1 | NFR-03 |
 
 ### 1.1 Consequences of the decisions
@@ -39,6 +39,21 @@ The Product Owner answered each question individually on **2026-12-09**.
 | OQ-08 Cow Bank app DB | New read-only connector: a dedicated read-only DB user or read-only reporting API on the Cow Bank app. **The Cow Bank DB is never written by JARVIS** | Integration §4.5 |
 | OQ-05 providers | Provider terms review (S-05) becomes a Phase 1 task, before any confidential data is sent | Roadmap §4.2 |
 
+### 1.2 New questions from the Round 1 review (open – Product Owner decision)
+
+These questions came out of the Round 1 remediation. **None of them is decided.** The architect's recommendation is shown, but nothing in the documents treats it as approved.
+
+| ID | Question | Recommendation (not approved) | Needed before | Related |
+|---|---|---|---|---|
+| OQ-17 | Which disaster-recovery region should receive the daily backup copies? | **ap-south-2 (Hyderabad)**, provided validation V-08 confirms that every service in the recovery runbook is available; otherwise ap-southeast-1 | Phase 6 | ADR-017, Deployment §9.1 |
+| OQ-18 | The $150/month AI cap supports ≈ 115–120 requests/day, not the 300/day in A-05. Keep, raise or lower cost per request? Also: staging/eval AI budget | **Keep $150 for the pilot** with the degradation ladder (Deployment §8.5), re-measure after 4 weeks of real use; **staging/eval AI cap $100** | Phase 2 | Deployment §8.4–§8.5, OQ-14 |
+| OQ-19 | Proposed change **PC-01**: add a minimal AWS WAF web ACL to the lean pilot (≈ $9–11/month). This changes the "no WAF" element of the approved OQ-15 | **Add WAF to the pilot.** If declined, the pilot stays restricted with the compensating controls in Security §10.2 | Phase 6 | Security §10.2, Deployment §3 |
+| OQ-20 | Is a content-free, pseudonymised audit archive kept for 7 years acceptable, with erasure done by deleting the pseudonym mapping? | **Yes**, subject to confirmation by the legal/privacy review the PO arranges (OQ-11) | Phase 1 design; confirmed before Phase 6 | Data §7.1, Security §7 |
+| OQ-21 | May production conversations be sampled for online evaluation by a judge model? | **Off by default**; enable per project later only with explicit PO consent and sanitised samples | Phase 6 | Data §9, QE §12 |
+| OQ-22 | Confirm that per-user Google OAuth refresh tokens are stored envelope-encrypted in the database (ADR-018), outside the scope of ADR-010 | **Confirm** | Phase 5 | ADR-018, Integration §4.3.1 |
+
+The revised roadmap (sequential phases, ≈ 28 weeks plus ≈ 4 weeks contingency, Roadmap §2) is for PO information and Jira governance; it needs no separate decision.
+
 ## 2. Assumptions
 
 | ID | Assumption | Impact if wrong |
@@ -47,13 +62,15 @@ The Product Owner answered each question individually on **2026-12-09**.
 | A-02 | All users are invited; no public sign-up in R1 | Need abuse controls, CAPTCHA, terms |
 | A-03 | Business data is in Google Workspace, Amazon Seller Central and the Cow Bank app database (**confirmed by PO, OQ-08**) | – |
 | A-04 | English is primary; Tamil desirable | OCR/STT/prompt evals in Tamil add effort |
-| A-05 | ≤ 10 users, ~300 requests/day in the first 6 months (**confirmed, OQ-16**) | Cost and sizing scale roughly linearly |
+| A-05 | ≤ 10 users, ~300 requests/day in the first 6 months (**confirmed, OQ-16**) | Cost and sizing scale roughly linearly. *Round 1 note:* at the revised call mix, 300 requests/day costs ≈ $370/month in AI usage, above the $150 cap; the cap supports ≈ 115–120 requests/day (OQ-18) |
 | A-06 | One developer + AI coding assistants build the system | Durations in the roadmap |
 | A-07 | Provider list prices in this document (late 2026) stay within ±25 % | Cost model shifts |
 | A-08 | No payment, trading or money-movement features will ever be delegated to agents | If changed, a new security architecture review is needed |
 | A-09 | JARVIS does not process health data or children's data | Extra compliance obligations otherwise |
 | A-10 | Self-hosted GPUs are not needed in R1 | ADR-012 re-evaluation |
 | A-11 | The Cow Bank app can provide a read-only database user or reporting endpoint | Otherwise export to Sheets as an interim source |
+| A-12 | About 4 model calls per request on average (Deployment §8.4) | Cost per request changes proportionally; measured in Phase 2 (V-11) |
+| A-13 | The PO and one staff member can label evaluation data (≈ 2–4 hours per week during Phases 2–6) | Datasets grow more slowly; quality thresholds stay provisional longer |
 
 ## 3. Decision status of the ADRs
 
@@ -66,12 +83,17 @@ The Product Owner answered each question individually on **2026-12-09**.
 | ADR-014 tenant-ready pooled model | **Approved by PO (2026-12-09)** via OQ-01, subject to independent review |
 | ADR-015 OpenTofu | **Approved by PO (2026-12-09)**, subject to independent review |
 | ADR-001, 002, 004, 005, 006, 008, 009, 011, 012 | Proposed – for formal approval at the architecture review |
+| ADR-016 Origin protection | **Proposed** (Round 1, F-04) |
+| ADR-017 DR region | **Proposed – PO decision OQ-17** (Round 1, F-09) |
+| ADR-018 Per-user OAuth credential storage | **Proposed – PO confirmation OQ-22** (Round 1, F-14) |
+
+The Round 1 review changed none of the six approved ADRs. ADR-003 and ADR-014 received implementation conditions; ADR-010 and ADR-013 received scope notes.
 
 ## 4. Risk register
 
 | ID | Risk | Likelihood | Impact | Mitigation | Owner |
 |---|---|---|---|---|---|
-| R-01 | Prompt injection triggers unwanted actions or data leaks | High | High | Tool Gateway PEP, approvals with payload hash, untrusted wrapping, plan-then-execute, egress allowlist, red-team CI gate | Architect / QE |
+| R-01 | Prompt injection triggers unwanted actions or data leaks | High | High | Tool Gateway PEP, approvals with binding hash and execution-time revalidation, taint tracking, untrusted wrapping, plan-then-execute, egress controls, red-team CI gate | Architect / QE |
 | R-02 | LLM cost overrun | Medium | Medium | Routing, caching, per-run/daily caps, **$150/month hard cap (OQ-14)**, alerts, usage dashboard | PO / Architect |
 | R-03 | Scope creep across four agents | High | Medium | Phased roadmap; phase exit criteria; one agent per phase | PO / Jira governance |
 | R-04 | Confidential business data processed by external providers against policy | Medium | High | Data classification, provider allowlist per class, redaction, provider terms review (S-05) | PO |
@@ -88,6 +110,11 @@ The Product Owner answered each question individually on **2026-12-09**.
 | R-15 | Weak eval datasets give false confidence | Medium | High | Human calibration of judges, production feedback loop, dataset growth targets | QE |
 | R-16 | Lean go-live (OQ-15) causes downtime on AZ or task failure | Medium | Low–Medium | Documented best-effort SLO; PITR backups; tested restore runbook; upgrade trigger = first business-critical use | PO |
 | R-17 | Read access to the Cow Bank app DB exposes more data than needed | Medium | Medium | Dedicated read-only user limited to reporting views; no PII columns in views unless needed | Architect |
+| R-18 | AI demand exceeds the $150 cap and the service degrades for users | Medium | Medium | Degradation ladder and alerts (Deployment §8.5); monthly review; PO decision OQ-18 | PO |
+| R-19 | LangGraph.js checkpoint behaviour differs from assumptions (duplicate side effects after a crash) | Medium | High | Conditions C1–C8, idempotency + reconciliation, spike V-01, crash tests | Architect / QE |
+| R-20 | 7-year audit retention conflicts with erasure duties | Low | Medium | Content-free, pseudonymised archive; legal review (OQ-20) | PO |
+| R-21 | Malicious uploaded file exploits a parser | Medium | High | Ingestion sandbox without IAM or network, resource limits, safe failure (Data §5.1) | Architect |
+| R-22 | Privileged insider or compromised admin rewrites the audit chain | Low | High | KMS-signed checkpoints and Object Lock archive in the separate security account (Security §7) | PO |
 
 ## 5. Architecture self-review
 
@@ -106,6 +133,8 @@ This review was done after all 12 documents were drafted (step 12 of the brief),
 | 9 | AWS deployment approach | **Pass with accepted caveats** | Fargate + RDS + CloudFront is proportionate. Region-loss RPO 24 h and lean go-live accepted by the PO (OQ-07, OQ-15). |
 | 10 | Commercialisation without unnecessary complexity | **Pass** | Only cheap enablers are built now (`tenant_id` + RLS, tenant budgets, OSI-licensed core, n8n outside core). Billing, onboarding, per-tenant SSO and silo isolation are deferred (OQ-01). |
 
+**Round 1 remediation self-check (2026-12-09):** the ten consistency checks requested for the remediation are recorded in [the remediation traceability document, §4](JARVIS_Architecture_Remediation_Traceability.md#4-consistency-and-validation-checks).
+
 ### 5.1 Items for the independent ChatGPT review
 
 Suggested focus areas for the reviewer:
@@ -116,3 +145,22 @@ Suggested focus areas for the reviewer:
 4. Is the cost model missing any line items?
 5. Do the Jira suggestions S-01…S-19 duplicate or conflict with existing stories?
 6. Is the lean go-live configuration (OQ-15) acceptable given the NFR-01 caveat?
+
+## 6. Technical validations required during implementation
+
+These items cannot be settled on paper. Each has an owner phase and a fallback, and none blocks the architecture review.
+
+| ID | Validation | When | Fallback if it fails |
+|---|---|---|---|
+| V-01 | LangGraph.js: durability options, PostgreSQL checkpointer behaviour under crash, and its SQL running under RLS (Agent §2.2) | Phase 1 spike | Keep LangGraph for graph logic; move all side-effect execution into the Tool Gateway's idempotent job |
+| V-02 | Performance of RLS policies combined with filtered HNSW vector search at 1 M chunks | Phase 3 | Partial indexes per project or a security-definer search function with explicit filters |
+| V-03 | CloudFront VPC origin with an internal ALB in `ap-south-1`, including SSE streaming (Security §10.1) | Phase 1 | Prefix list + secret origin header (ADR-016 option B) |
+| V-04 | Redaction recall of the Restricted-data detectors on Indian identifiers and mixed English/Tamil text | Phase 2 | Add detectors, raise the classification ceiling of affected projects, block uploads of affected types |
+| V-05 | Exact controls of the provider-hosted web search/fetch tools (domain lists, use limits, content limits) | Phase 3 | Use the JARVIS fetch connector for all fetches |
+| V-06 | Capability-matrix entries marked "verify" (Integration §7.1) | Phase 2 | Remove the provider from routes that need the capability |
+| V-07 | All prices: AWS Pricing Calculator for `ap-south-1`, model and web-search prices, provider-side spend-limit features (Deployment §8) | Before formal approval, then quarterly | Update the cost model and budgets |
+| V-08 | Availability in ap-south-2 of every service in the recovery runbook | Before the OQ-17 decision | ap-southeast-1 |
+| V-09 | OpenTofu client-side state encryption, S3 lock files and write-only/ephemeral attributes in the pinned OpenTofu and provider versions (Security §6.1) | Phase 1 | DynamoDB locking; secrets set outside OpenTofu by runbook |
+| V-10 | Ingestion sandbox limits with real documents; ClamAV memory and start-up time per job (Data §5.1) | Phase 3 | Always-on ClamAV service (≈ $9/month) |
+| V-11 | Measured model-call mix and cost per request from the usage tables (Deployment §8.4) | Phase 2, then monthly | Re-tune routes; PO decision on the cap (OQ-18) |
+| V-12 | Google OAuth behaviour for an internal/testing app: refresh-token lifetime, rotation and the revocation endpoint (Integration §4.3.1) | Phase 5 | Shorter re-consent cycle |

@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.1 – Draft for review |
-| Status | Proposed — **no AWS resources are created by this document** |
+| Version | 0.3 – Round 1 review remediation (F-04, F-05, F-06, F-09; gaps 6, 7) |
+| Status | Proposed – not approved — **no AWS resources are created by this document** |
 | Jira | JARVIS-16, JARVIS-46, JARVIS-47, JARVIS-48, JARVIS-49 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
 
@@ -23,24 +23,25 @@ flowchart TB
     U["Users"] --> R53["Route 53<br/>jarvis.example domain"]
     R53 --> CF["CloudFront<br/>+ AWS WAF web ACL"]
     CF -->|"/*"| S3W[("S3 - web bucket<br/>OAC, private")]
-    CF -->|"/api/*"| ALB
+    CF -->|"/api/* via CloudFront VPC origin"| ALB
 
     subgraph VPC["VPC 10.20.0.0/16 - ap-south-1, 2 AZs"]
         subgraph PubA["Public subnet AZ-a"]
-            ALB["Application Load Balancer<br/>HTTPS, ACM cert"]
             NAT["NAT<br/>NAT Gateway or fck-nat"]
         end
         subgraph PrivA["Private app subnets AZ-a / AZ-b"]
+            ALB["Internal ALB<br/>HTTPS, ACM cert<br/>no public IP"]
             API1["ECS Fargate task<br/>jarvis-api ARM64"]
             API2["ECS Fargate task<br/>jarvis-api ARM64"]
             WK1["ECS Fargate task<br/>jarvis-worker ARM64"]
-            AV["ECS Fargate task<br/>clamav sidecar service"]
+            AV["ClamAV scanner<br/>task or worker job"]
+            ING["jarvis-ingest sandbox<br/>RunTask per document<br/>no IAM, S3 endpoint only"]
         end
         subgraph PrivD["Private data subnets AZ-a / AZ-b"]
             RDSP[("RDS PostgreSQL 16<br/>primary AZ-a")]
             RDSS[("Standby AZ-b<br/>Multi-AZ")]
         end
-        VPCE["VPC endpoints<br/>S3 gateway; SSM, Secrets, ECR, Logs interface"]
+        VPCE["VPC endpoints<br/>S3 gateway; SSM, Secrets, ECR, Logs interface - optional"]
     end
 
     ALB --> API1
@@ -52,7 +53,9 @@ flowchart TB
     API1 --> VPCE
     WK1 --> VPCE
     WK1 --> AV
-    VPCE --> S3D[("S3 documents<br/>SSE-KMS, versioned")]
+    WK1 -->|"starts, pre-signed URLs"| ING
+    ING --> VPCE
+    VPCE --> S3D[("S3 documents<br/>quarantine + clean prefixes<br/>SSE-KMS, versioned")]
     VPCE --> SSM["SSM Parameter Store /<br/>Secrets Manager"]
     API1 --> NAT
     WK1 --> NAT
@@ -65,16 +68,26 @@ flowchart TB
         ECR["ECR - images"]
         SES["SES"]
         GD["GuardDuty + CloudTrail"]
-        BK["AWS Backup<br/>cross-region copy"]
+        BK["AWS Backup<br/>daily cross-region copy"]
     end
     API1 --> COG
     API1 --> CW
     WK1 --> CW
     RDSP --> BK
-    S3D -.->|"replication, optional"| DRB[("S3 in DR region")]
+
+    subgraph SEC["jarvis-security account"]
+        AUDA[("Audit archive<br/>S3 Object Lock, 7 years")]
+        SIG["KMS signing key<br/>hourly audit checkpoints"]
+        LOGA[("CloudTrail + log archive")]
+    end
+    WK1 -->|"nightly export + signed checkpoint"| AUDA
+    WK1 -.-> SIG
+    GD --> LOGA
+
+    BK -->|"proposed DR region ap-south-2, OQ-17"| DRB[("Backup vault in DR region")]
 ```
 
-**Explanation.** CloudFront is the single public entry point. It serves the SPA from a private S3 bucket (Origin Access Control) and forwards `/api/*` to an ALB, protected by WAF. The API runs as **two Fargate tasks across two AZs** for availability. The worker runs as one or more tasks, scaled by queue depth. A ClamAV service scans uploads. **RDS PostgreSQL is Multi-AZ** in production (a synchronous standby gives automatic failover in about 1–2 minutes). Tasks reach S3 and AWS APIs through VPC endpoints. Calls to external SaaS and LLM APIs leave through NAT. Backups are copied to a second region for disaster recovery.
+**Explanation.** CloudFront is the **only** public entry point for the application. It serves the SPA from a private S3 bucket (Origin Access Control) and forwards `/api/*` through a **CloudFront VPC origin** to an **internal** ALB, so the ALB cannot be called directly from the internet and WAF cannot be bypassed (Security §10.1; fallback design there if VPC origins cannot be used). The API runs as **two Fargate tasks across two AZs** for availability. The worker runs as one or more tasks, scaled by queue depth. Uploaded files are scanned by ClamAV and parsed in a separate **ingestion sandbox** task that has no IAM permissions and can reach only S3 (Data §5.1). **RDS PostgreSQL is Multi-AZ** in production (a synchronous standby gives automatic failover in about 1–2 minutes). Tasks reach S3 and AWS APIs through VPC endpoints; calls to external SaaS and LLM APIs leave through NAT. The audit archive and signed audit checkpoints live in the separate `jarvis-security` account. Backups are copied daily to a second region; the **proposed** DR region is ap-south-2 (Hyderabad), which is still a PO decision (OQ-17, §9).
 
 ## 3. Environments
 
@@ -87,12 +100,19 @@ flowchart TB
 | Schedule | – | **Weekdays ~8 h/day** (scheduled scale-to-zero, RDS stopped off-hours) | 24 × 7 |
 | RDS | local container | db.t4g.micro, Single-AZ, 20 GB | db.t4g.small, **Multi-AZ**, 50 GB gp3, PITR 35 days |
 | Networking | – | Tasks in public subnets with public IP (no NAT); inbound only from ALB SG | Private subnets + NAT + VPC endpoints |
-| WAF | – | off (or IP allowlist only) | on |
+| Origin protection (Security §10.1) | – | internal ALB via CloudFront VPC origin | internal ALB via CloudFront VPC origin |
+| WAF | – | off (or IP allowlist only) | on in the full configuration; lean pilot: see PC-01 below |
 | Data | synthetic | synthetic + anonymised samples | real |
 | LLM | Ollama local + low-cap API key | API keys with staging budget | API keys with prod budget |
 | Deploy trigger | – | merge to `main` | manual approval of a staging-verified release |
 
-**PO decision OQ-15 (2026-12-09):** production **goes live in the lean configuration**: 1 API task, Single-AZ db.t4g.small, fck-nat, no WAF, no interface endpoints (≈ $110–130/month). It is upgraded to the configuration in the table above (2 API tasks, Multi-AZ RDS, WAF) when real business use starts. Until that upgrade, NFR-01 is best effort (≈ 99 %). The upgrade is a configuration change in OpenTofu, not a redesign.
+**PO decision OQ-15 (2026-12-09):** production **goes live in the lean configuration**: 1 API task, Single-AZ db.t4g.small, fck-nat, no WAF, no interface endpoints. It is upgraded to the configuration in the table above (2 API tasks, Multi-AZ RDS, WAF) when real business use starts. Until that upgrade, NFR-01 is best effort (≈ 99 %). The upgrade is a configuration change in OpenTofu, not a redesign.
+
+**Updates after the Round 1 review (not yet approved):**
+
+- The lean cost estimate is revised from ≈ $110–130 to **≈ $115–160/month** (§8.3).
+- The lean go-live is now described as a **restricted pilot** (invited users only). The **internal ALB behind a CloudFront VPC origin is required in every environment** (Security §10.1). It costs nothing extra and does not change OQ-15.
+- **Proposed change PC-01 (OQ-19):** add a minimal AWS WAF web ACL to the lean pilot (≈ $9–11/month), because the pilot is still reachable from the internet. This would change the approved "no WAF" element of OQ-15, so it needs a PO decision. Until the PO decides, OQ-15 stands as approved, and the compensating controls in Security §10.2 apply.
 
 ## 4. CI/CD architecture
 
@@ -209,9 +229,14 @@ Licence information reflects the projects' published licences as of late 2026. *
 | GuardDuty | Threat detection with no agents | CloudTrail + manual review |
 | LLM APIs | Frontier-quality reasoning; no GPU ops | Self-hosted open-weight models (§10) |
 
-## 8. AWS monthly cost model
+## 8. AWS and AI monthly cost model (F-05, F-06)
 
-**Assumptions:** list prices (USD, on-demand) approximated for late 2026, ARM64, 730 h/month, ≤ 10 users, ~300 chat requests/day, ~5 GB documents. Prices in `ap-south-1` can differ from `us-east-1`. **Validate with the AWS Pricing Calculator before approval.** These are planning estimates, not quotes. Free-tier credits are not counted.
+**Status of these numbers: assumptions that require validation.** All figures are planning estimates in USD, based on approximate on-demand list prices for late 2026, ARM64 and 730 h/month. Prices in `ap-south-1` can differ from `us-east-1`. **Every line must be validated with the AWS Pricing Calculator and the providers' current price pages before approval (validation V-07).** Free-tier credits are not counted except the permanent free allowances named in a line.
+
+The model keeps **two separate budgets** (review gap 6):
+
+- **AWS infrastructure budget**: AWS Budgets per account, alerts at 50/80/100 %.
+- **AI budget**: LLM, search, embeddings, speech and judge-model calls, enforced inside JARVIS by the budget module (§8.5), with provider-side spend limits as a backstop.
 
 ### 8.1 Development
 
@@ -222,7 +247,7 @@ Licence information reflects the projects' published licences as of late 2026. *
 | KMS key (1) | $1 |
 | AWS Budgets alerts | $0 |
 | **Infra subtotal** | **≈ $5–10** |
-| LLM (dev API key with hard cap; Ollama for most local runs) | $10–30 |
+| AI (dev API key with hard cap; Ollama for most local runs) | $10–30 |
 
 ### 8.2 Staging (weekdays, ~176 h/month)
 
@@ -231,78 +256,157 @@ Licence information reflects the projects' published licences as of late 2026. *
 | Fargate API 0.5 vCPU / 1 GB ARM | ~$0.0198/h × 176 h | $3.5 |
 | Fargate worker 0.5 vCPU / 1 GB ARM | same | $3.5 |
 | RDS db.t4g.micro Single-AZ | ~$0.016/h × 176 h + 20 GB gp3 | $5 |
-| ALB (always on) | ~$0.0225/h × 730 + LCU | $18 |
-| Public IPv4 (tasks + ALB) | $0.005/h per IP | $5 |
-| CloudWatch, S3, ECR, KMS, Route 53 | | $6–10 |
+| ALB (always on; internal, behind CloudFront VPC origin) | ~$0.0225/h × 730 + LCU | $18 |
+| Public IPv4 (tasks in public subnets, no NAT) | $0.005/h per IP | $3–5 |
+| CloudFront, CloudWatch, S3, ECR, KMS, Route 53 | | $6–10 |
 | **Infra subtotal** | | **≈ $35–50** |
-| LLM (eval suites, E2E) | | $20–60 |
+| AI: evaluation suites and E2E (grows with the datasets, QE §5) | Phases 2–3: $20–40; full datasets (Phase 6): $80–140 | **$20–140** (proposed cap $100, OQ-18) |
 
 *Saving option:* create/destroy the staging ALB with the schedule via OpenTofu (saves ~$12) at the cost of slower start-up.
 
 ### 8.3 Production (24 × 7)
 
-| Item | Calculation | Monthly |
-|---|---|---|
-| Fargate API 2 × 0.5 vCPU / 1 GB ARM | 2 × ~$14.4 | $29 |
-| Fargate worker 1 × 1 vCPU / 2 GB ARM | ~$28.8 | $29 |
-| Fargate ClamAV 0.25 vCPU / 1 GB (or scan in worker) | | $0–9 |
-| RDS db.t4g.small **Multi-AZ** + 50 GB gp3 | ~$47 + ~$12 | $59 |
-| Backups beyond free allocation + cross-region copy | | $3–6 |
-| ALB | | $19 |
-| NAT: fck-nat t4g.nano **or** NAT Gateway | $4–5 **or** ~$33 + data | $5–37 |
-| Public IPv4 (ALB ×2, NAT) | | $8–11 |
-| VPC interface endpoints (SSM, Secrets, ECR api/dkr, Logs) × 1 AZ | ~$7.3 each | $0–37 *(optional; via NAT is cheaper at low volume)* |
-| WAF (1 ACL + ~5 rules + requests) | | $11 |
-| CloudFront + S3 web | always-free tier mostly | $1 |
-| S3 documents + audit archive | ~20 GB + requests | $2 |
-| CloudWatch (logs ~5 GB, metrics, 10 alarms, 1 canary) | | $12–18 |
-| KMS (3 CMKs) | | $3 |
-| Secrets Manager (≈ 3) + SSM | | $1.5 |
-| GuardDuty, CloudTrail | | $5–10 |
-| Cognito (Essentials, < 10k MAU) | free tier | $0 |
-| Route 53 zone + queries, SES | | $1–2 |
-| ECR | | $1 |
-| **Infra subtotal (recommended config)** | | **≈ $170–240** |
-| **Lean config** (single-AZ RDS, 1 API task, fck-nat, no WAF, no interface endpoints) | | **≈ $110–130** |
+Two scenarios: the **lean restricted pilot** approved for go-live (OQ-15) and the **full production configuration** used once real business use starts.
 
-### 8.4 LLM usage cost model (production)
-
-Assumptions: 300 user requests/day ≈ 9,000/month; average 3 model calls per request (classify, reason, synthesise); average call 6,000 input tokens (incl. RAG context) and 800 output tokens; routing mix 70 % small / 25 % mid / 5 % top. Prices are Anthropic first-party list prices (per 1 M tokens) at the time of writing: Haiku 5.5 $0.10 in / $0.50 out; Sonnet 5.5 $2 / $10; Opus 5.5 $4 / $20.
-
-| Route | Cost per call | Share | Weighted |
+| Item | Lean pilot (OQ-15) | Full configuration | Notes |
 |---|---|---|---|
-| small (Haiku 5.5) | 6k × $0.10/M + 0.8k × $0.50/M = $0.0010 | 70 % | $0.0007 |
-| mid (Sonnet 5.5) | 6k × $2/M + 0.8k × $10/M = $0.020 | 25 % | $0.0050 |
-| top (Opus 5.5) | 6k × $4/M + 0.8k × $20/M = $0.040 | 5 % | $0.0020 |
-| **Blended per call** | | | **$0.0077** |
+| Fargate API | 1 × 0.5 vCPU / 1 GB: $14–15 | 2 × 0.5 vCPU / 1 GB: $29 | ARM64 |
+| Fargate worker | 1 × 0.5 vCPU / 1 GB: $14–15 | 1 × 1 vCPU / 2 GB: $29 | |
+| Ingestion sandbox tasks (Data §5.1) | $0–1 | $0–1 | ≈ 1 vCPU-minute per document |
+| ClamAV | $0–9 | $0–9 | $0 if run as a worker job, ≈ $9 as an always-on service |
+| RDS PostgreSQL db.t4g.small + 50 GB gp3 | Single-AZ: $29–31 | **Multi-AZ**: $59–62 | |
+| Backups beyond free allocation + **daily cross-region copy** | $3–6 | $4–8 | Snapshot copy transfer + storage in DR region |
+| ALB (internal) | $19–21 | $19–22 | Hourly + LCU |
+| NAT | fck-nat t4g.nano: $4–5 | fck-nat $5 **or** NAT Gateway ≈ $40–45 incl. data processing | NAT Gateway charges per GB processed |
+| Public IPv4 | NAT only: $4 | $4–8 | The internal ALB needs no public IP |
+| VPC interface endpoints | $0 | $0–37 (optional) | ≈ $7.3 each per AZ |
+| AWS WAF | **$0 as approved, or $9–11 with PC-01 (OQ-19)** | $11–15 | Web ACL + rules + $0.60 per million requests |
+| CloudFront data transfer + requests | $0–2 | $0–3 | Permanent free allowance 1 TB and 10 M requests/month |
+| Internet data transfer out (outside CloudFront) | $0–1 | $0–1 | First 100 GB/month free across services |
+| Cross-AZ data transfer | $0–1 | $0–2 | $0.01/GB each way (ALB↔tasks↔RDS) |
+| S3 documents, audit export, state | $2–3 | $2–4 | ≈ 20 GB + requests |
+| CloudWatch logs, metrics, alarms, canary | $10–15 | $12–20 | ≈ 5 GB logs/month; 1 canary |
+| X-Ray traces | $0–2 | $0–3 | Sampling; first 100k traces free |
+| KMS keys and requests | $5–7 | $5–8 | Data, secrets, audit, state CMKs + signing key; S3 bucket keys reduce requests |
+| Secrets Manager (≈ 4) + SSM | $2 | $2 | SSM standard parameters free |
+| GuardDuty + CloudTrail | $5–10 | $5–12 | |
+| `jarvis-security` account (log archive, audit Object Lock bucket, signed checkpoints) | $2–5 | $3–6 | |
+| Route 53 zone + queries, domain (≈ $12–15/year), SES | $2–3 | $2–3 | |
+| ECR | $1 | $1 | |
+| Cognito (Essentials, < 10k MAU) | $0 | $0 | |
+| **Infra subtotal** | **≈ $115–160** (+ $9–11 with WAF) | **≈ $190–255** with fck-nat and no interface endpoints; **up to ≈ $330** with NAT Gateway and all interface endpoints | |
 
-Monthly: 9,000 requests × 3 calls × $0.0077 ≈ **$208** without caching. With prompt caching on stable prefixes (system prompt + tool schemas typically 30–50 % of input) the estimate drops to **≈ $120–170**. With lighter use (100 requests/day) it is ≈ $70. **Embeddings** are negligible (≈ 5 M tokens of documents ≈ cents with a hosted small embedding model). **Web search** tool calls are billed separately by the provider.
+**Change from v0.2:** the lean figure was ≈ $110–130 and the full figure ≈ $170–240. The new ranges add items the review found missing (security account, signing key, cross-region copy, ingestion sandbox, cross-AZ and data-transfer lines) and correct the IPv4 line for the internal ALB. **NFR-09 (infra ≤ $250/month)** holds for the lean pilot and for the full configuration with fck-nat; the NAT Gateway + all-endpoints variant would exceed it.
 
-Cost controls: hard monthly cap per tenant (**$150 prod, approved by PO, OQ-14**; configurable), daily cap, per-run cap ($0.50 default), alerts at 50/80/100 %, downgrade-to-small-model on cap if configured.
+**Tooling outside AWS:** GitHub Actions (private repo) – the Free plan includes 2,000 minutes/month; expected use is ≈ 1,500–2,500 minutes, so $0–10/month for overage or a Pro plan. A self-hosted runner is the free alternative.
 
-### 8.5 Summary
+### 8.4 AI usage cost model (F-05)
 
-| Environment | Infra | LLM | Total (indicative) |
+**Why the v0.2 figure was wrong.** v0.2 assumed 3 model calls per request at a blended $0.0077 per call: 9,000 × 3 × $0.0077 ≈ $208/month, which already exceeded the $150 cap, and it then claimed ≈ $120–170 with caching without showing the calculation. It also left out guards, rolling summaries, retries, search and judge calls. The model below replaces it.
+
+**Assumptions** (to be replaced with measured values from the Phase 2 usage tables):
+
+- Prices per 1 M tokens (Anthropic list prices at the time of writing): Haiku 5.5 $0.10 in / $0.50 out; Sonnet 5.5 $2 / $10; Opus 5.5 $4 / $20. Prompt-cache reads are billed at ≈ 10 % of the input price.
+- Cached tokens = the stable prefix (system prompt + tool schemas).
+
+| Call type | Route | Calls per request | Fresh input tokens | Cached input tokens | Output tokens | Cost per call | Cost per request |
+|---|---|---|---|---|---|---|---|
+| Classify (intent, complexity, risk hint) | small | 1.0 | 500 | 1,500 | 150 | $0.00014 | $0.00014 |
+| Input + output guards | small | 1.0 | 1,500 | 0 | 50 | $0.00017 | $0.00017 |
+| Specialist reasoning incl. tool loop | mid | 1.5 | 4,000 | 4,000 | 700 | $0.01580 | $0.02370 |
+| Synthesis (multi-step requests only) | mid | 0.3 | 3,000 | 2,000 | 600 | $0.01240 | $0.00372 |
+| Deep review / long report | top | 0.05 | 8,000 | 4,000 | 1,500 | $0.06360 | $0.00318 |
+| Rolling summary / memory proposal | small | 0.2 | 3,000 | 0 | 300 | $0.00045 | $0.00009 |
+| Fetched web content read by the model | mid | 0.1 | 15,000 | 0 | 0 | $0.03000 | $0.00300 |
+| **Model calls per request** | | **≈ 4.15** | | | | | **$0.0340** |
+
+Check: the blended cost per call is $0.0340 / 4.15 ≈ $0.0082, close to v0.2's $0.0077. The error in v0.2 was the **number of calls per request**, not the price per call.
+
+| Line | Pilot: 100 requests/day (3,000/month) | Target: 300 requests/day (9,000/month) | Basis |
+|---|---|---|---|
+| Model calls | $102 | $306 | $0.0340 × requests |
+| Retries (≈ 5 %) and cache writes (≈ 5 %) | $10 | $31 | Assumption; measured in Phase 2 |
+| Web search | $9 | $27 | 10 % of requests × 3 searches × $10 per 1,000 searches (verify current price) |
+| Embeddings (query + incremental documents) | ≈ $1–2 | ≈ $2 | Hosted embedding model (OQ-06); initial bulk ingestion of ≈ 20 M tokens is a one-off of a few dollars |
+| Speech-to-text (Azure) | $0–3 | $0–5 | Free tier covers ≈ 5 audio hours/month |
+| Online judge evaluations | $0 (off by default, OQ-21) | $0 (or ≈ $7 if enabled at 5 %) | Data §9 |
+| **Total AI (production)** | **≈ $125** | **≈ $370** | |
+
+**Reconciliation with the $150 cap (OQ-14).** At this call mix, the $150/month cap supports **about 115–120 requests per day**. It **does not** support the 300 requests/day assumed in A-05. The options are a Product Owner decision (**OQ-18**):
+
+| Option | Effect |
+|---|---|
+| A. Keep $150 (recommended for the pilot) | Enough for the expected pilot load (PO + up to 10 staff). The budget controls in §8.5 slow down and finally stop usage if demand grows. Re-measure after 4 weeks of real use |
+| B. Raise the cap to ≈ $375 | Covers 300 requests/day at the current mix |
+| C. Keep $150 and lower cost per request | More steps on the small model, fewer top-tier calls, tighter context budgets. Must be proven by the eval suite before use |
+
+### 8.5 Budget enforcement and throttling (F-05)
+
+| Control | Default (configurable by the PO) |
+|---|---|
+| Monthly AI cap (production) | $150 (OQ-14) |
+| Daily AI soft cap | 2 × (monthly cap ÷ 30) ≈ $10, so one busy day cannot use a large part of the month |
+| Per-run cap | $0.50 (top-tier runs: $1.50, only when the planner flags "hard" or the user asks) |
+| Per-user daily cap | $5 |
+| Rate limits | 3 concurrent runs per user; 20 requests per 10 minutes per user; 60 runs per hour per tenant |
+| Budget check | **Before** every model, search or judge call, using the estimated cost of the call |
+| Alerts | 50 %, 80 %, 100 % of the monthly cap and 80 % of the daily cap → in-app + e-mail to the PO |
+| At 80 % of the monthly cap | `route.top` needs explicit user confirmation; online evaluations pause |
+| At 95 % | Downgrade mode: routes marked `downgradable` use `route.small`; at most 1 web search per request; non-essential scheduled jobs are skipped |
+| At 100 % (cap exhausted) | **New runs are refused** with a clear message; runs in progress finish their current step and return a partial answer; scheduled briefings pause; already-approved actions that need no model call can still execute. Only the PO can raise the cap (audited); there is no automatic overspend |
+| Provider-side backstop | Spend limits in the Anthropic and OpenAI consoles set slightly above the in-app cap, in case the in-app control fails (verify the available provider features, V-07) |
+| Separate budgets | Staging/eval AI budget (proposed $100) and dev AI budget are separate from production, so evaluation runs never consume production budget |
+
+### 8.6 Cost per completed task and per agent (review gap 7)
+
+| Metric | Definition | Source |
+|---|---|---|
+| AI cost per completed task | Total AI cost in the period (including failed and abandoned runs) ÷ number of runs with status `completed` | `usage_record` + `agent_run` |
+| AI cost per agent | Sum of `usage_record.cost_usd` grouped by `agent_key` (supervisor costs shown separately) | `usage_record` |
+| AI cost per completed task, per agent | AI cost per agent ÷ completed runs in which that agent produced the final result | as above |
+| Infra cost per active user | AWS cost (Cost Explorer, tag `app=jarvis`) ÷ monthly active users | AWS Cost Explorer |
+| Cost mix | Share of `cost_kind` (llm, search, embed, stt, judge) | `usage_record` |
+
+These metrics appear on the "AI quality & cost" dashboard and in the monthly FinOps review (§11).
+
+### 8.7 Summary
+
+| Environment | Infra | AI | Total (indicative) |
 |---|---|---|---|
 | Dev | $5–10 | $10–30 | **$15–40** |
-| Staging | $35–50 | $20–60 | **$55–110** |
-| Production – go-live (lean, OQ-15) | $110–130 | $70–150 (cap $150) | **≈ $180–280** |
-| Production – full configuration (later) | $170–240 | $70–150 (cap $150) | **≈ $240–390** |
+| Staging | $35–50 | $20–140 (proposed cap $100) | **$55–190** |
+| Production – lean restricted pilot (OQ-15) | $115–160 (+ $9–11 with WAF, PC-01) | ≈ $125 at 100 requests/day; **capped at $150** | **≈ $240–320** |
+| Production – full configuration (later) | $190–255 (up to ≈ $330) | $150 cap (≈ $370 if 300 requests/day and the cap is raised) | **≈ $340–700** |
 
 ## 9. Backup and disaster recovery
 
 | Item | Design | Target |
 |---|---|---|
-| RDS | Automated backups + PITR (35 days); Multi-AZ for AZ failure | RPO ≤ 5 min (PITR), AZ failover ~1–2 min |
-| Cross-region | AWS Backup copies daily snapshots to a second region (e.g. ap-southeast-1) | Region-loss RPO ≤ 24 h (≤ 15 min would need cross-region read replica, +$25–50/month — OQ-07) |
-| S3 | Versioning; lifecycle; optional Cross-Region Replication for documents | – |
-| Audit | S3 Object Lock (compliance mode) | Immutable |
-| Config / infra | OpenTofu state in S3 (versioned, locked) | Rebuild env from code |
-| Secrets | Replicated secrets (Secrets Manager) or re-seed from runbook | – |
+| RDS | Automated backups + PITR (35 days); Multi-AZ for AZ failure (full configuration) | RPO ≤ 5 min (PITR), AZ failover ~1–2 min |
+| Cross-region | AWS Backup copies daily snapshots to a second region. **Proposed DR region: ap-south-2 (Hyderabad)**, not yet decided (OQ-17, ADR-017) | Region-loss RPO ≤ 24 h (approved, OQ-07). ≤ 15 min would need a cross-region read replica, +$25–50/month |
+| S3 | Versioning; lifecycle; optional Cross-Region Replication for documents to the DR region | – |
+| Audit | S3 Object Lock (compliance mode) in the `jarvis-security` account; signed hourly checkpoints | Immutable |
+| Config / infra | OpenTofu state in S3 (versioned, locked, client-side encrypted; Security §6.1) | Rebuild environment from code |
+| Secrets | Replicated secrets (Secrets Manager) or re-seed from runbook; KMS multi-Region keys or re-encryption on copy | – |
 | RTO | Same region: ≤ 1 h; region loss: ≤ 4 h (redeploy IaC in DR region, restore snapshot, switch DNS) | NFR-08 |
-| Testing | Quarterly restore drill to staging; annual DR game day | Evidence in Jira |
+| Testing | Quarterly restore drill to staging; annual DR game day in the DR region | Evidence in Jira |
 
 **NFR-08 check:** RPO ≤ 15 min and RTO ≤ 4 h are met for AZ and data-corruption failures (PITR). For a **full region loss**, the design gives RPO ≤ 24 h. **The PO accepted this on 2026-12-09 (OQ-07)**, so no cross-region replica is planned. During lean go-live (Single-AZ RDS), recovery from an AZ failure is a PITR restore into another AZ (RTO ≤ 1 h) instead of automatic failover.
+
+### 9.1 DR region assessment (F-09)
+
+The primary region **ap-south-1 (Mumbai) is unchanged** (ADR-013, approved). The DR region was left open in v0.2 ("e.g. ap-southeast-1"). The review recommends assessing **ap-south-2 (Hyderabad)**.
+
+| Criterion | ap-south-2 (Hyderabad) – proposed | ap-southeast-1 (Singapore) – alternative |
+|---|---|---|
+| Data residency | **In India** – keeps backups in-country (DPDP-friendly, consistent with ADR-013) | Outside India |
+| Distance from primary | Separate seismic zone and power grid from Mumbai; ≈ 600 km | Different country |
+| Services needed for recovery | RDS PostgreSQL, AWS Backup cross-region copy, ECS Fargate (ARM64), ECR, KMS, S3, Secrets Manager, CloudWatch, ALB, Cognito | All available |
+| Availability of those services | **To be verified** service by service before the decision (V-08). Any gap needs a documented workaround, for example re-inviting users if Cognito is not available | Mature region |
+| Cost | Snapshot copy and storage at regional prices; usually close to ap-south-1 (verify) | Similar |
+| Cost of the DR copy at MVP size | ≈ $3–8/month (included in §8.3) | Similar |
+
+**Recommendation:** ap-south-2 as the DR region, **provided** V-08 confirms that every service in the recovery runbook is available there. If not, ap-southeast-1. **This is a proposal, not an approved decision.** It is recorded as ADR-017 (Proposed) and OQ-17 for the Product Owner.
 
 ## 10. Cloud-hosted vs self-hosted models and hybrid AI
 
@@ -311,7 +415,7 @@ Cost controls: hard monthly cap per tenant (**$150 prod, approved by PO, OQ-14**
 | Criterion | Cloud API (Anthropic / OpenAI) | Amazon Bedrock | Self-hosted open-weight (vLLM/Ollama on GPU) |
 |---|---|---|---|
 | Quality (reasoning, tool use) | Frontier | Frontier (Claude on Bedrock) + open models | Good for 7–70B models; below frontier on complex agentic tasks |
-| Cost at JARVIS MVP volume | ≈ $70–250/month usage | Similar per-token (partner pricing) | **≈ $730+/month per always-on A10G GPU (g5.xlarge)**; ≈ $3–4k for 4×A10G/L4 to serve ~70B |
+| Cost at JARVIS MVP volume | ≈ $125/month at 100 requests/day; ≈ $370 at 300/day (§8.4) | Similar per-token (partner pricing) | **≈ $730+/month per always-on A10G GPU (g5.xlarge)**; ≈ $3–4k for 4×A10G/L4 to serve ~70B |
 | Cost at very high volume | Linear with tokens | Linear | Fixed; cheaper per token once utilisation is high |
 | Data residency / privacy | Data leaves AWS; provider retention terms apply | Stays in AWS account/region (model availability per region varies) | Full control |
 | Operations | None | None | GPU capacity, drivers, model updates, scaling, security patches |
@@ -336,10 +440,11 @@ flowchart LR
 
 ## 11. Cost management practices
 
-- AWS Budgets per account with alerts at 50/80/100 % (free for the first 2 budgets).
+- **Two separate budgets:** AWS Budgets per account (infrastructure) with alerts at 50/80/100 % (the first 2 budgets are free), and the in-app AI budget (§8.5).
+- Proposed AWS budget amounts: dev $15, staging $60, production $170 (lean pilot) / $260 (full configuration).
 - Cost allocation tags: `app=jarvis`, `env`, `component`.
 - Graviton, Fargate right-sizing after 2 weeks of metrics; Savings Plan (Compute) only after 3 months of stable usage.
 - Staging scale-to-zero schedule (EventBridge Scheduler → ECS desired count 0, RDS stop).
 - Log retention limits; no debug logging in prod by default.
-- LLM: routing, caching, budgets, per-run limits, monthly review of cost per agent/route in the usage dashboard.
+- AI: routing, caching, budgets, per-run limits, throttling and the degradation ladder (§8.5); monthly review of cost per completed task and per agent (§8.6).
 - Monthly FinOps review as a Jira recurring task (proposed).

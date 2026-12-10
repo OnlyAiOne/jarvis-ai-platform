@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.1 – Draft for review |
-| Status | Proposed |
+| Version | 0.3 – Round 1 review remediation (F-03, F-04, F-09, F-14; gaps 2, 3) |
+| Status | Proposed – not approved |
 | Jira | JARVIS-16, JARVIS-38, JARVIS-39, JARVIS-40, JARVIS-41, JARVIS-37 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
 
@@ -22,7 +22,7 @@ Reference frameworks: OWASP ASVS 4.0 Level 2, OWASP Top 10 for LLM Applications 
 ```mermaid
 flowchart TB
     U["User browser"] -->|"TLS 1.2+"| WAF["CloudFront + AWS WAF<br/>managed rules, rate limit, geo rules"]
-    WAF --> ALB["ALB - HTTPS only"]
+    WAF -->|"VPC origin, private"| ALB["Internal ALB - HTTPS only<br/>not reachable from the internet"]
     ALB --> AUTHN["AuthN guard<br/>verify Cognito JWT: iss, aud, exp, signature"]
     AUTHN --> CTX["Principal context<br/>user, tenant, roles, project memberships"]
     CTX --> RBAC["RBAC check<br/>route-level permission"]
@@ -33,7 +33,7 @@ flowchart TB
 
     SVC --> ORCH["Orchestrator / Agents<br/>no credentials, no DB handle"]
     ORCH --> PEP["Tool Gateway = Policy Enforcement Point"]
-    PEP --> PDP["Policy Decision Point<br/>allowlist, user perms, risk tier, data class, budget"]
+    PEP --> PDP["Policy Decision Point<br/>allowlist, user perms, risk tier, data class,<br/>taint, budget - re-checked at execution"]
     PDP -->|"require approval"| APW["Approval workflow<br/>+ step-up MFA for R4"]
     PDP -->|"allow"| CRB["Credential broker<br/>IAM task role -> SSM/SM, KMS decrypt"]
     APW -->|"approved"| CRB
@@ -53,7 +53,7 @@ flowchart TB
     AUD -.-> K3
 ```
 
-**Explanation.** Security is layered. **Edge**: WAF filters bad traffic before the application. **Authentication**: every API call must carry a valid Cognito JWT. **Authorisation** has three layers: RBAC (is this role allowed this route?), resource checks (is the user a member of this project? what data class?), and **RLS in PostgreSQL** as the last line of defence. **Agents sit in a lower trust zone.** They have no credentials and no DB handle. Their actions go through the Tool Gateway (Policy Enforcement Point), which consults the Policy Decision Point and, if needed, the approval workflow. Only then does the credential broker fetch a credential using the ECS task's IAM role. Three KMS keys separate data, secrets and audit, so the blast radius of a key-policy mistake is limited.
+**Explanation.** Security is layered. **Edge**: WAF filters bad traffic before the application, and the ALB is **internal**, so CloudFront cannot be bypassed (§10). **Authentication**: every API call must carry a valid Cognito JWT. **Authorisation** has three layers: RBAC (is this role allowed this route?), resource checks (is the user a member of this project? what data class?), and **RLS in PostgreSQL** as the last line of defence. **Agents sit in a lower trust zone.** They have no credentials and no DB handle. Their actions go through the Tool Gateway (Policy Enforcement Point), which consults the Policy Decision Point and, if needed, the approval workflow. Only then does the credential broker fetch a credential using the ECS task's IAM role. Three KMS keys separate data, secrets and audit, so the blast radius of a key-policy mistake is limited.
 
 ## 3. User roles and permissions
 
@@ -103,7 +103,8 @@ Permission matrix (excerpt):
 | S3 documents & artifacts | SSE-KMS with bucket key; Block Public Access; TLS-only bucket policy | TLS |
 | S3 audit archive | SSE-KMS (separate CMK), Object Lock | TLS |
 | Secrets | SSM SecureString / Secrets Manager with secrets CMK | TLS (VPC endpoints in prod) |
-| Highly sensitive columns (OAuth refresh tokens, if stored in DB) | Application-level envelope encryption (KMS data key) | – |
+| Per-user OAuth refresh tokens (`oauth_credential`) | Application-level envelope encryption with a data key from the secrets CMK; encryption context `{tenant_id, user_id, connection_id}` ([Data §10](JARVIS_Data_Architecture.md#10-per-user-oauth-credentials-f-14)) | – |
+| OpenTofu state | S3 SSE-KMS **plus** OpenTofu client-side state encryption (KMS key provider) | TLS |
 | Backups | Encrypted with the source key; cross-region copy re-encrypted | – |
 | Browser ↔ CloudFront ↔ ALB | – | TLS 1.2+ (TLS 1.3 preferred), HSTS |
 | Service → LLM providers / SaaS | – | TLS 1.2+ with certificate validation |
@@ -118,15 +119,29 @@ Key rotation: KMS automatic annual rotation; app secrets rotated every 90 days (
 - CI uses GitHub OIDC → IAM role; there are no AWS keys in GitHub.
 - Secret scanning: gitleaks in pre-commit and CI; GitHub secret scanning + push protection.
 - Break-glass: a separate IAM role with MFA, CloudTrail alarm on use.
+- **Per-user OAuth credentials** (Google) are stored envelope-encrypted in the `oauth_credential` table, not as one SSM parameter per user. This is a **scope clarification of ADR-010**, which covers platform and provider secrets; it is recorded as ADR-018 (Proposed, OQ-22). Full lifecycle: [Integration §4.3.1](JARVIS_Integration_Architecture.md#431-google-oauth-credential-lifecycle-f-14).
+- **Tokens never appear in logs or prompts:** pino redaction paths for `authorization`, `token`, `refresh_token`, `code`, `client_secret`; the output guard and log-content tests scan for token patterns; tool results never include credentials.
+
+### 6.1 Infrastructure-as-Code state (review gap 3)
+
+| Control | Design |
+|---|---|
+| Backend | S3 bucket per environment account, versioned, Block Public Access, SSE-KMS with a dedicated state CMK; state locking with S3 lock files (OpenTofu ≥ 1.10) or a DynamoDB table |
+| Encryption | **OpenTofu client-side state and plan encryption** (AWS KMS key provider), so the state is encrypted before it reaches S3 |
+| Access | Only the CI deployment role of that environment (GitHub OIDC) and the break-glass role; humans have no routine read access; CloudTrail data events on the state bucket |
+| Secrets not in state | RDS master password managed by RDS in Secrets Manager (`manage_master_user_password`); provider API keys and OAuth client secrets are written to SSM **outside OpenTofu** (runbook) or through write-only/ephemeral attributes where the provider supports them; no `random_password` outputs. A CI check scans `tofu show -json` output for secret patterns |
+| Plans | Plan files are encrypted and expire with the CI run; PR comments show a summary without sensitive values |
 
 ## 7. Audit logging (JARVIS-41)
 
 | Aspect | Design |
 |---|---|
 | What is audited | Sign-in/out, failed auth, role changes, project membership, agent runs (start/end), every model call (metadata), every tool call (decision + redacted args + result status), every approval request/decision, config changes (agents, routes, connectors, budgets), document upload/delete, memory create/delete, data export, break-glass use |
-| Format | `audit_event` row: `seq, at, tenant_id, actor_type, actor_id, on_behalf_of, action, resource, outcome, detail (redacted), trace_id, prev_hash, hash` |
+| What is never audited | Message text, prompts, document or e-mail content, argument values, credentials (content-minimised, [Data §7.1](JARVIS_Data_Architecture.md#71-audit-retention-versus-data-minimisation-f-09)) |
+| Format | `audit_event` row: `seq, at, tenant_id, actor_type, actor_pseudonym, on_behalf_of_pseudonym, action, resource, outcome, detail (redacted, no values), args_hash, trace_id, prev_hash, hash` |
 | Integrity | `hash = SHA-256(prev_hash ‖ canonical_json(event))`; DB grants are INSERT/SELECT only; hourly job verifies the chain |
-| Archive | Nightly export to S3 with **Object Lock** (compliance mode, **7 years**, confirmed by PO OQ-10; 1 year online) |
+| Protection against privileged tampering (review gap 2) | A DB superuser could rewrite the whole chain. Therefore: (1) every hour, the latest `seq` and `hash` are **signed with an asymmetric KMS key** (sign-only, key in the `jarvis-security` account) and written as a checkpoint to an **Object Lock bucket in the `jarvis-security` account**; (2) the nightly export goes to the same account, which production administrators cannot modify; (3) the verify job compares the DB chain with the signed checkpoints and alarms on any difference |
+| Archive | Nightly export to S3 with **Object Lock** (compliance mode, **7 years**, confirmed by PO OQ-10; 1 year online) in the `jarvis-security` account |
 | AWS layer | CloudTrail (management events, all regions) → S3; GuardDuty findings → alarm |
 | Access | Audit UI for admin/auditor; searchable by trace ID, run ID, user, action |
 
@@ -137,18 +152,19 @@ Prompt injection cannot be fully prevented at the model level. JARVIS therefore 
 | # | Control | Layer | Threat addressed (OWASP LLM 2025) |
 |---|---|---|---|
 | 1 | **Capability control**: agents only *propose*; the Tool Gateway enforces allowlist ∩ user permission ∩ policy | Architecture | LLM01 Prompt Injection, LLM06 Excessive Agency |
-| 2 | **Human approval** for every external write (R3) and step-up for irreversible actions (R4); approval binds to a payload hash | Architecture | LLM06 |
+| 2 | **Human approval** for every external write (R3) and step-up for irreversible actions (R4); approval binds to user, scope, connector, action, target and payload (§9.3) and is re-validated at execution | Architecture | LLM06 |
 | 3 | **Untrusted-content wrapping**: tool results, web pages, documents and emails are inserted inside clearly delimited blocks with an instruction that they are data. Instructions inside them are never followed | Prompt | LLM01 (indirect) |
-| 4 | **Plan-then-execute**: the plan is fixed before untrusted content is read; new R2+ steps proposed after reading untrusted content are re-validated by the supervisor and require approval | Orchestration | LLM01 |
+| 4 | **Plan-then-execute + taint tracking**: the plan is fixed before untrusted content is read. Once untrusted content has entered a run, the run is **tainted**: new steps are re-validated by the supervisor, and R2 writes derived from that content need explicit user confirmation (§9.4) | Orchestration | LLM01 |
 | 5 | **Input guard**: heuristics + small-model classifier for jailbreak/injection patterns on user input and on retrieved content; flagged content is quarantined or down-ranked, and the run is labelled | Guardrails | LLM01 |
 | 6 | **Output guard**: detect secrets, Restricted data, system prompt leakage; sanitise markdown; **no auto-loading of remote images**; links shown with full domain; link allowlist for clickable links | Guardrails / UI | LLM02 Sensitive Info Disclosure, LLM05 Improper Output Handling |
-| 7 | **Egress control**: `web.fetch` and connectors may only reach allowlisted hosts; no URL parameters built from private data (exfiltration) | Network / gateway | LLM02 |
+| 7 | **Egress control**: connectors may only reach allowlisted hosts; JARVIS's own `web.fetch` applies SSRF rules; **provider-hosted** web search/fetch is disabled in runs whose context holds Confidential data; no URL parameters built from private data (exfiltration). See [Integration §4.4](JARVIS_Integration_Architecture.md#44-web-search-and-fetch-research) | Network / gateway | LLM02 |
 | 8 | **Memory write confirmation**: long-term memory writes need user confirmation (blocks memory poisoning) | Memory | LLM04 Data and Model Poisoning |
 | 9 | **System prompt hygiene**: no secrets in prompts; prompts are not treated as security boundaries | Prompt | LLM07 System Prompt Leakage |
 | 10 | **RAG isolation**: RLS on retrieval; per-project indices; source attribution | Data | LLM08 Vector and Embedding Weaknesses |
 | 11 | **Budgets & step limits**: per run, per day; loop detection | Orchestration | LLM10 Unbounded Consumption |
 | 12 | **MCP tool description pinning & review** | Integration | LLM03 Supply Chain |
 | 13 | **Red-team test suite** (promptfoo red-team + curated corpus, garak optional) as a blocking CI gate | QE | All |
+| 14 | **Risk can only go up**: the effective risk tier is computed by the policy engine from the registered tool, its arguments and the run's taint state. Agent-supplied fields can never lower it; unknown tools are denied | Policy | LLM06 |
 
 ## 9. Human approval workflow
 
@@ -159,13 +175,17 @@ stateDiagram-v2
     [*] --> Proposed: agent proposes R3/R4 tool call
     Proposed --> Denied: policy deny
     Proposed --> Pending: policy require_approval
-    Proposed --> Executing: policy allow (R0-R2)
+    Proposed --> Executing: policy allow (R0-R1, untainted R2)
+    Proposed --> Revalidating: tainted R2 confirmed by user
     Pending --> Approved: approver approves (step-up if R4)
     Pending --> Rejected: approver rejects
     Pending --> Edited: approver edits payload
-    Edited --> Approved: new payload hash recorded
+    Edited --> Approved: new binding hash recorded
     Pending --> Expired: timeout (default 24 h)
-    Approved --> Executing: hash verified
+    Approved --> Revalidating: resume requested
+    Revalidating --> Executing: binding hash, authZ, policy, scope, budget OK
+    Revalidating --> Denied: any check fails
+    Executing --> Consumed: approval single-use
     Executing --> Succeeded
     Executing --> Failed
     Executing --> NeedsReconciliation: crash / unknown outcome
@@ -176,6 +196,7 @@ stateDiagram-v2
     Expired --> [*]
     Succeeded --> [*]
     Failed --> [*]
+    Consumed --> [*]
 ```
 
 ### 9.2 Approval sequence
@@ -196,7 +217,7 @@ sequenceDiagram
     AG->>TG: propose jira.create_issue(args)
     TG->>PDP: evaluate
     PDP-->>TG: require_approval (R3)
-    TG->>AP: create(request, preview, payloadHash, expiresAt)
+    TG->>AP: create(request, preview, bindingHash, expiresAt)
     AP->>N: notify approver (in-app + email, no payload secrets)
     TG-->>OR: interrupt -> run paused + checkpointed
     H->>UI: open approval
@@ -206,14 +227,17 @@ sequenceDiagram
     AP->>AP: verify approver role, not expired, step-up if needed
     AP->>OR: resume(runId, approvalId)
     OR->>TG: re-submit call
-    TG->>TG: hash(args) == approved payloadHash ?
+    TG->>TG: binding hash == approved hash ?
+    TG->>PDP: re-evaluate now (authZ, allowlist, scope, kill switch, budget, policy version)
+    PDP-->>TG: allow
+    TG->>AP: consume approval (single use)
     TG->>X: execute with idempotency key
     X-->>TG: result
     TG->>AP: mark executed
     TG-->>AG: result
 ```
 
-**Explanation.** The approval preview shows the **exact** request that will be executed (target, fields, text), why the agent wants it, its risk tier, and a link to the run trace. Approvers can approve, reject, or edit and approve (an edit produces a new payload hash). The run does not hold any resources while it waits. The checkpoint lets it resume hours later. The gateway re-checks the payload hash at execution time, so the approved action and the executed action are guaranteed to be identical. Expired approvals end the step, and the agent tells the user.
+**Explanation.** The approval preview shows the **exact** request that will be executed (target, fields, text), why the agent wants it, its risk tier, and a link to the run trace. Approvers can approve, reject, or edit and approve (an edit produces a new binding hash). The run does not hold any resources while it waits. The checkpoint lets it resume hours later. At execution time the gateway re-checks the binding hash **and** re-runs the full policy evaluation (§9.3), so the approved action and the executed action are identical and still permitted. Each approval can be used once. Expired approvals end the step, and the agent tells the user.
 
 Approval rules (**confirmed by the PO on 2026-12-09, OQ-04**; no delegated approvers in Release 1):
 
@@ -225,15 +249,92 @@ Approval rules (**confirmed by the PO on 2026-12-09, OQ-04**; no delegated appro
 | Expiry | 24 h (R3), 4 h (R4) |
 | Self-approval | Allowed for PO on R3; R4 requires step-up |
 | Out-of-hours | Scheduled jobs can prepare approvals; nothing R3+ executes without a human decision |
+| Tainted R2 | R2 writes derived from untrusted content need the requesting user's confirmation (§9.4) |
+| Gmail drafts | Drafts are kept inside JARVIS (R2). Pushing a draft into Gmail is R3 and needs the user's confirmation; sending is R4 (§9.4) |
+
+### 9.3 Approval binding and execution-time revalidation (F-03)
+
+**Binding.** An approval is bound to one exact action. The Tool Gateway computes:
+
+```text
+binding_hash = SHA-256( canonical_json({
+  tenantId, projectId, requesterUserId, runId, stepId,
+  toolName, toolVersion, connector, connectionId,
+  action, target,            // e.g. Jira project key, repo, recipient list
+  args,                      // canonical JSON, after schema validation
+  effectiveRiskTier, policyVersion
+}) )
+```
+
+The approver's identity is recorded in `approval_decision` (not in the hash). An edit by the approver produces a new canonical payload and a new hash. Approvals are **single-use**: on execution the status becomes `consumed`, and the idempotency key (`runId:stepId:toolCallIndex`) prevents a second execution.
+
+**Revalidation at execution time.** An approval can be hours old, so the gateway checks everything again when the run resumes:
+
+| Check at execution | Fails when |
+|---|---|
+| Binding hash | Any bound field differs from the approved request |
+| Approval state | Not `approved`, expired, already consumed, or the approver lacked the role at decision time |
+| Requester authorisation | The requester has lost project membership or the permission |
+| Agent allowlist | The agent version was retired or the tool was removed from its allowlist |
+| Tool registry | Tool disabled, version changed, or MCP description hash changed |
+| Scope | Target outside the project's linked Jira projects / repositories / recipients |
+| Policy | The current policy version would now deny or require a higher tier |
+| Kill switch | Agent, tool, connector or all external writes disabled |
+| Budget / rate | Run, daily or monthly budget or the tool's rate limit exceeded |
+
+If any check fails, the call is denied, the approval is marked accordingly, and the user is told why.
+
+**Risk classification cannot be lowered by an agent.** The effective tier is `max(registered tool tier, argument-based tier, taint escalation)`, computed by the policy engine. Examples of argument-based escalation: more than 10 items (bulk) → approval regardless of tier; recipients outside the tenant's domains → R4; a Jira project or repository outside the project scope → deny. Agents supply only the tool name and arguments; any risk field in their output is ignored.
+
+### 9.4 Untrusted content, reversible internal writes and external drafts (F-03)
+
+A run becomes **tainted** as soon as content from an untrusted source enters its context: documents, retrieved chunks, web pages, e-mails, Jira/GitHub text, connector results, MCP results. `agent_run.tainted` and `tool_call.tainted` record this.
+
+| Kind of action | Examples | Tier | Control when the run is **not** tainted | Control when the run **is** tainted |
+|---|---|---|---|---|
+| Internal read | `docs.search`, `memory.recall` | R0 | Allow, audit | Allow, audit |
+| External read | `jira.search`, `mail.read`, `web.search` | R1 | Allow, rate-limit, audit | Allow; provider-hosted web search/fetch disabled if Confidential data is in context (Integration §4.4) |
+| Reversible internal write (only inside JARVIS) | `tasks.create`, `kb.add_note`, `mail.draft` (draft stored in JARVIS) | R2 | Allow, audit, visible and undoable by the user | **Explicit confirmation by the requesting user** (inline card showing the exact content; no step-up) |
+| Memory write | `memory.propose` | R2 | Always confirmed by the user (Data §4) | Always confirmed by the user |
+| Self-notification | `notify.self` | R2 | Allow | Allow (in-app only, no links rendered) |
+| External reversible mutation | `mail.create_gmail_draft`, `jira.create_issue`, `jira.comment`, `github.comment` | R3 | Approval (PO may self-approve, OQ-04) | Approval; preview highlights content that came from untrusted sources |
+| External irreversible / reaches other people | `mail.send`, `customer.message`, `social.post` | R4 | Approval + step-up MFA | Approval + step-up MFA |
+
+**E-mail drafts.** A draft created *inside Gmail* is an external mutation: it syncs to the user's devices and can be sent with one click. JARVIS therefore keeps drafts inside JARVIS (`mail.draft`, R2). Pushing a draft into Gmail (`mail.create_gmail_draft`) is R3 and needs confirmation. Sending (`mail.send`) is R4.
+
+The complete per-tool catalogue is in [Agent §7.4](JARVIS_Agent_Architecture.md#74-tool-risk-catalogue-f-08).
 
 ## 10. Network security
 
-- **Production:** VPC with public subnets (ALB, NAT) and private subnets (ECS tasks, RDS). RDS is never public.
-- **Dev/staging (cost deviation):** ECS tasks may run in public subnets with a public IP to avoid NAT cost. Inbound is still limited to the ALB security group, and RDS stays private. See [Deployment §3](JARVIS_Deployment_Architecture.md#3-environments).
-- Security groups: ALB → API on the app port only; API/worker → RDS 5432; no inbound to the worker.
-- Egress from tasks via NAT, restricted by a proxy allowlist (phase 6) or DNS Firewall for known destinations (LLM APIs, Atlassian, GitHub, Google).
-- VPC endpoints for S3 (gateway endpoint, free) in all environments. Interface endpoints (SSM, Secrets Manager, ECR, CloudWatch Logs) are **optional in prod**, because each costs ~$7+/month per AZ. Without them, this traffic goes over TLS through NAT (cost trade-off, see [Deployment §8.3](JARVIS_Deployment_Architecture.md#83-production-24--7)).
-- No SSH. ECS Exec is disabled in prod (enable temporarily, audited).
+### 10.1 Public ingress and origin protection (F-04)
+
+**Problem found in review:** an internet-facing ALB can be called directly, bypassing CloudFront and AWS WAF.
+
+**Design (ADR-016, Proposed):**
+
+1. **Preferred: CloudFront VPC origin.** The ALB is **internal** (private subnets, no public IP). CloudFront reaches it through a CloudFront VPC origin, so there is no public endpoint to bypass. The ALB security group allows only the CloudFront VPC-origin service. *Technical validation required:* confirm VPC-origin support for ALB in `ap-south-1` and with SSE streaming before Phase 1 (V-03).
+2. **Fallback, if VPC origins cannot be used:** an internet-facing ALB whose security group allows only the AWS-managed **CloudFront origin-facing prefix list**, **plus** a secret origin-verification header (`X-Origin-Verify`). CloudFront adds the header; an ALB listener rule returns 403 without it. The value is stored in Secrets Manager and rotated every 90 days with a dual-value overlap. The prefix list alone is not enough, because any CloudFront distribution shares it.
+3. The ALB listener is HTTPS only (ACM certificate); `/healthz` and `/readyz` are not routed through CloudFront.
+
+### 10.2 Restricted pilot versus production exposure
+
+| Control | Restricted pilot (lean go-live, OQ-15) | Production (unrestricted internet use) |
+|---|---|---|
+| Who can reach it | PO + up to 10 invited staff (OQ-16); invitation-only Cognito pool, MFA required; no public sign-up | Same, plus any future users |
+| Origin protection (§10.1) | **Required** | **Required** |
+| AWS WAF | **Proposed change PC-01 (OQ-19):** a minimal web ACL (AWS managed common rule set, IP reputation list, rate-based rule on `/api/*` and auth endpoints), ≈ $9–11/month. If the PO keeps "no WAF", the pilot must stay restricted: CloudFront geo-restriction to India, Cognito invitation-only, application rate limits, and WAF before any wider exposure | **Mandatory** (managed common + known-bad-inputs + IP reputation + rate-based rules; bot control optional) |
+| TLS, HSTS, security headers | Required | Required |
+| Monitoring | CloudFront/ALB access logs (sampled), auth failure alarms | Same + WAF logs and alarms |
+| Exit criteria to production | Not applicable | WAF on, origin protection verified by a test that calls the ALB directly and expects failure, ZAP full scan clean |
+
+### 10.3 VPC and egress
+
+- **Production:** VPC with public subnets (NAT, and the ALB only in the fallback option) and private subnets (ECS tasks, internal ALB, RDS). RDS is never public.
+- **Dev/staging (cost deviation):** ECS tasks may run in public subnets with a public IP to avoid NAT cost. Inbound is still limited to the ALB security group, RDS stays private, and the staging ALB is protected in the same way as in §10.1. See [Deployment §3](JARVIS_Deployment_Architecture.md#3-environments).
+- Security groups: ALB → API on the app port only; API/worker → RDS 5432; no inbound to the worker; ingestion sandbox egress only to the S3 gateway endpoint ([Data §5.1](JARVIS_Data_Architecture.md#51-ingestion-sandbox-and-resource-limits-f-12)).
+- Egress from tasks via NAT, restricted by a proxy allowlist (Phase 6) or DNS Firewall for known destinations (LLM APIs, Atlassian, GitHub, Google).
+- VPC endpoints for S3 (gateway endpoint, free) in all environments. Interface endpoints (SSM, Secrets Manager, ECR, CloudWatch Logs) are **optional in prod**, because each costs about $7+/month per AZ. Without them, this traffic goes over TLS through NAT (cost trade-off, see [Deployment §8.3](JARVIS_Deployment_Architecture.md#83-production-24--7)).
+- No SSH. ECS Exec is disabled in prod (enabled temporarily only, audited).
 
 ## 11. Application security controls
 
@@ -253,8 +354,8 @@ Approval rules (**confirmed by the PO on 2026-12-09, OQ-04**; no delegated appro
 
 | Threat | Example | Primary controls |
 |---|---|---|
-| Spoofing | Forged webhook, stolen session | HMAC, MFA, short tokens |
-| Tampering | Agent modifies approved payload; audit edited | Payload hash binding; hash-chained audit, Object Lock |
+| Spoofing | Forged webhook, stolen session, direct calls to the load balancer | HMAC, MFA, short tokens, internal ALB behind CloudFront (§10) |
+| Tampering | Agent modifies approved payload; audit edited, including by a privileged DB user | Binding hash + execution-time revalidation; hash-chained audit, KMS-signed checkpoints and Object Lock in a separate account |
 | Repudiation | "I didn't approve that" | Approval decision with step-up evidence + audit |
 | Information disclosure | Cross-project RAG leak; data to LLM provider | RLS, data-class routing, output guard |
 | Denial of service | Prompt floods, runaway loops, cost attacks | WAF rate limits, budgets, step limits |
@@ -264,7 +365,7 @@ A full threat-modelling session is a recommended Jira task for Phase 1 (see Road
 
 ## 13. Compliance considerations
 
-- **India DPDP Act 2023**: consent, purpose limitation, erasure, breach notification → supported by data classification, retention and erasure jobs (Data §7). The PO arranges a legal/privacy review **before production go-live** (OQ-11). The architect prepares a data-flow and retention summary for the reviewer.
+- **India DPDP Act 2023**: consent, purpose limitation, erasure, breach notification → supported by data classification, retention and erasure jobs (Data §7), and a content-free, pseudonymised audit archive (Data §7.1, to be confirmed by the legal review, OQ-20). The PO arranges a legal/privacy review **before production go-live** (OQ-11). The architect prepares a data-flow and retention summary for the reviewer.
 - **GDPR** (if EU users later): same controls + DPA with providers.
 - **Provider terms**: verify that commercial API terms exclude training on inputs and allow the intended use (OQ-05).
 - **SOC 2** (commercial future): audit, change management, access reviews are designed in; formal program deferred.

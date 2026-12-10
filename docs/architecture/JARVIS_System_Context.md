@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.1 – Draft for review |
-| Status | Proposed |
+| Version | 0.3 – Round 1 review remediation (F-04 trust boundary) |
+| Status | Proposed – not approved |
 | Jira | JARVIS-12 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
 
@@ -143,7 +143,7 @@ flowchart LR
 | Boundary | Rule |
 |---|---|
 | TB-1 → TB-2 | TLS only; WAF managed rules; rate limiting |
-| TB-2 → TB-3 | Only `/api/*` reaches the ALB; JWT validation on every request |
+| TB-2 → TB-3 | Only `/api/*` reaches the **internal** ALB, through a CloudFront VPC origin (no direct internet path, Security §10.1); JWT validation on every request |
 | TB-3 → TB-4 | **Agent output is untrusted.** Agents hold no credentials and no DB handle. They produce *requests* (tool calls) that the gateway checks |
 | TB-4 → Gateways | Every tool call is checked against: agent allowlist, user permission, project scope, risk tier, approval state, rate limit |
 | TB-3 → TB-5 | DB access via one app role with RLS; S3 via task role restricted to prefixes |

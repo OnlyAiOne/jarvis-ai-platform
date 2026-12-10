@@ -2,11 +2,11 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.1 – Draft for review |
+| Version | 0.3 – Round 1 review remediation |
 | Jira | JARVIS-17 |
 | Parent | [Solution Architecture Document](JARVIS_Solution_Architecture_Document.md) |
 
-Six ADRs were **approved by the Product Owner on 2026-12-09** (subject to independent review). The rest remain `Proposed` until the formal architecture review. Only the Product Owner can move an ADR to `Accepted` or `Rejected`. After approval, each ADR moves into its own file under `docs/adr/`.
+Six ADRs were **approved by the Product Owner on 2026-12-09** (subject to independent review). The Round 1 review did **not** change any approved decision. It added **implementation conditions** to ADR-003 and ADR-014 and **scope notes** to ADR-010 and ADR-013, and three new ADRs (016–018) were proposed. All three are `Proposed` and need PO decisions. The rest remain `Proposed` until the formal architecture review. Only the Product Owner can move an ADR to `Accepted` or `Rejected`. After approval, each ADR moves into its own file under `docs/adr/`.
 
 | ADR | Title | Status |
 |---|---|---|
@@ -25,6 +25,9 @@ Six ADRs were **approved by the Product Owner on 2026-12-09** (subject to indepe
 | ADR-013 | AWS region and data residency | **Approved by PO 2026-12-09** |
 | ADR-014 | Tenancy model for future commercialisation | **Approved by PO 2026-12-09** |
 | ADR-015 | Infrastructure as Code: OpenTofu vs Terraform vs CDK | **Approved by PO 2026-12-09** |
+| ADR-016 | Origin protection: CloudFront VPC origin vs prefix list + secret header | Proposed (Round 1, F-04) |
+| ADR-017 | Disaster-recovery region: ap-south-2 vs ap-southeast-1 | Proposed – PO decision OQ-17 (Round 1, F-09) |
+| ADR-018 | Storage of per-user OAuth credentials | Proposed – PO confirmation OQ-22 (Round 1, F-14) |
 
 ---
 
@@ -92,6 +95,8 @@ Six ADRs were **approved by the Product Owner on 2026-12-09** (subject to indepe
 
 **Recommendation.** **LangGraph.js** behind JARVIS's own `AgentRuntime` port. Agents are written against JARVIS interfaces (`AgentTask`/`AgentResult`, Tool Gateway, Model Gateway), not against LangGraph types, so the framework can be replaced. Re-evaluate in 12 months.
 
+**Implementation conditions (added after the Round 1 review, F-07; the decision itself is unchanged).** The approval assumes conditions C1–C8 in [Agent §2.2](JARVIS_Agent_Architecture.md#22-checkpoint-durability-and-recovery-conditions-f-07): durable PostgreSQL checkpointer with synchronous durability for side-effect graphs; stable thread/run IDs; one side effect per node and no side effects before `interrupt()`; idempotent external effects with reconciliation; one runner per run; defined recovery and graph-version rules; crash/restart and approval-resume tests. Checkpoints do not by themselves guarantee exactly-once external actions: a node interrupted by a crash runs again. A Phase 1 spike (V-01) must confirm the durability behaviour of the pinned LangGraph.js version; if it fails, the fallback is to keep LangGraph for graph logic and to move side-effect execution fully into the Tool Gateway's own idempotent job, which the design already supports.
+
 **Status:** Approved by Product Owner on 2026-12-09, subject to independent ChatGPT review.
 
 ---
@@ -108,9 +113,9 @@ Six ADRs were **approved by the Product Owner on 2026-12-09** (subject to indepe
 
 **Security implications.** Data-class ceilings per route are enforced centrally (Restricted data never goes to an unapproved provider). More providers means more DPAs to review (OQ-05).
 
-**Cost implications.** At the assumed volume, routing cuts LLM spend from ≈ $1,000+/month (all calls on the top tier: 27,000 calls × $0.040) to ≈ $120–210/month (Deployment §8.4).
+**Cost implications.** At 300 requests/day (≈ 37,000 model calls/month), putting every call on the top tier would cost ≈ $820/month, compared with ≈ $370 with routing; at the pilot's ≈ 100 requests/day, routing costs ≈ $125/month (Deployment §8.4).
 
-**Recommendation.** **B**, with Anthropic Claude as the primary provider (Haiku 5.5 / Sonnet 5.5 / Opus 5.5 routes) and OpenAI as the fallback. Model IDs live in configuration. Every route change passes the eval gate.
+**Recommendation.** **B**, with Anthropic Claude as the primary provider (Haiku 5.5 / Sonnet 5.5 / Opus 5.5 routes) and OpenAI as the fallback. Model IDs live in configuration. Every route change passes the eval gate. Providers are not fully interchangeable: routes declare required capabilities, and provider-specific features need adapters with defined fallbacks ([Integration §7.1](JARVIS_Integration_Architecture.md#71-provider-capability-matrix-and-conformance-f-13)).
 
 **Status:** Proposed.
 
@@ -226,6 +231,8 @@ Six ADRs were **approved by the Product Owner on 2026-12-09** (subject to indepe
 
 **Recommendation.** **C.** Cost ≈ $1–2/month.
 
+**Scope note (Round 1 review, F-14; decision unchanged).** ADR-010 covers platform and provider secrets. Per-user OAuth refresh tokens are handled by ADR-018 (Proposed), which stores them envelope-encrypted in the database. The PO is asked to confirm this scope split (OQ-22).
+
 **Status:** Approved by Product Owner on 2026-12-09, subject to independent ChatGPT review.
 
 ---
@@ -274,6 +281,8 @@ Note: LLM API calls to Anthropic/OpenAI may be processed outside India regardles
 
 **Recommendation.** **A** for primary; DR copy to C (in-country) or ap-southeast-1.
 
+**Scope note (Round 1 review, F-09; decision unchanged).** The primary region and the 24 h region-loss RPO remain as approved. The DR region is now assessed in ADR-017 (Proposed: ap-south-2, subject to service validation), which needs a separate PO decision (OQ-17).
+
 **Status:** Approved by Product Owner on 2026-12-09 (via OQ-07), subject to independent ChatGPT review.
 
 ---
@@ -287,6 +296,8 @@ Note: LLM API calls to Anthropic/OpenAI may be processed outside India regardles
 | C. Silo per tenant (DB or account per customer) | Strong isolation for enterprise buyers | Expensive; premature |
 
 **Recommendation.** **B.** Offer C later as a premium tier if customers demand it. Commercial launch itself remains a separate, unapproved decision (OQ-01).
+
+**Implementation conditions (added after the Round 1 review, F-02; the decision itself is unchanged).** `tenant_id` (and `project_id` where relevant) on every tenant-owned table including child tables, with composite foreign keys; `ENABLE` and `FORCE ROW LEVEL SECURITY` with policies per table; an application role that is neither owner nor `BYPASSRLS`; transaction-scoped context that fails closed; documented global tables; isolation and catalog tests as a blocking gate. Details: [Data §8](JARVIS_Data_Architecture.md#8-access-control-in-the-data-tier-f-02).
 
 **Status:** Approved by Product Owner on 2026-12-09 (via OQ-01), subject to independent ChatGPT review.
 
@@ -303,3 +314,63 @@ Note: LLM API calls to Anthropic/OpenAI may be processed outside India regardles
 **Recommendation.** **OpenTofu** (portability, OSI licence). CDK is an acceptable alternative if the PO prefers one language.
 
 **Status:** Approved by Product Owner on 2026-12-09, subject to independent ChatGPT review.
+
+---
+
+## ADR-016 – Origin protection for the public entry point (Round 1 review F-04)
+
+**Context.** CloudFront and AWS WAF protect the application only if the load balancer behind them cannot be reached directly. An internet-facing ALB with an open security group allows CloudFront and WAF to be bypassed.
+
+| Option | Advantages | Disadvantages |
+|---|---|---|
+| **A. CloudFront VPC origin + internal ALB** | No public endpoint at all; no shared secret to rotate; no extra charge | Newer CloudFront feature; region and SSE behaviour must be validated (V-03) |
+| B. Internet-facing ALB + CloudFront origin-facing prefix list + secret header | Well-known pattern; works everywhere | The prefix list is shared by all CloudFront customers, so the secret header is essential; header rotation needed; ALB still has public IPs |
+| C. Internet-facing ALB, application checks only | Simplest | Bypass possible; WAF ineffective |
+
+**Security implications.** A removes the bypass entirely. B is acceptable as long as the header is secret, rotated and checked by an ALB listener rule. C is rejected.
+
+**Cost implications.** A: $0 extra, and it saves the ALB's public IPv4 addresses (≈ $7/month). B: ≈ $0.40/month for the header secret.
+
+**Recommendation.** **A**, with **B as the fallback** if validation V-03 fails. Applies to staging and production.
+
+**Status:** Proposed (Round 1 remediation, 2026-12-09). Not approved.
+
+---
+
+## ADR-017 – Disaster-recovery region (Round 1 review F-09)
+
+**Context.** ADR-013 (approved) fixes `ap-south-1` as the primary region with a region-loss RPO of 24 h, but it left the DR region open ("C (in-country) or ap-southeast-1"). The review recommends assessing ap-south-2. This ADR does **not** change ADR-013.
+
+| Option | Advantages | Disadvantages |
+|---|---|---|
+| **A. ap-south-2 (Hyderabad)** | Backups stay in India (DPDP-friendly, consistent with ADR-013); different seismic zone from Mumbai | Newer region; every service in the recovery runbook must be verified (V-08) |
+| B. ap-southeast-1 (Singapore) | Mature region; all services available | Backups leave India |
+| C. No cross-region copy | Cheapest | Contradicts OQ-07 (daily cross-region copy) |
+
+**Security implications.** Backup copies are re-encrypted with a key in the DR region (or a KMS multi-Region key); the DR backup vault uses AWS Backup Vault Lock.
+
+**Cost implications.** ≈ $3–8/month at MVP size for snapshot copy and storage (Deployment §8.3).
+
+**Recommendation.** **A**, provided V-08 confirms service availability; otherwise **B**.
+
+**Status:** Proposed – **Product Owner decision required (OQ-17)**. Not approved.
+
+---
+
+## ADR-018 – Storage of per-user OAuth credentials (Round 1 review F-14)
+
+**Context.** ADR-010 (approved) chose SSM Parameter Store + Secrets Manager for platform and provider secrets. Per-user Google OAuth refresh tokens are a different kind of secret: one per user and connection, created and revoked by users at run time, and needing per-user isolation. This ADR clarifies the scope of ADR-010; it does not change it.
+
+| Option | Advantages | Disadvantages |
+|---|---|---|
+| **A. Database table with application envelope encryption** (KMS data key from the secrets CMK, encryption context `{tenant_id, user_id, connection_id}`), RLS per user | Per-user isolation by RLS and encryption context; transactional with connection state; easy revocation; no per-secret fee | Application code handles envelope encryption (well-known pattern, tested) |
+| B. One SSM SecureString parameter per user | Uses ADR-010's store | Parameter sprawl; IAM cannot express "only for this user" inside one task role; harder lifecycle |
+| C. One Secrets Manager secret per user | Rotation features | $0.40 per secret per month; same IAM limitation |
+
+**Security implications.** A keeps ciphertext only in the DB; plaintext exists only briefly in the credential broker. A stolen DB backup is useless without KMS access and the right encryption context. KMS decrypt calls are logged in CloudTrail.
+
+**Cost implications.** A: KMS requests only (cents). B: free up to the standard-parameter limit. C: ≈ $4/month for 10 users.
+
+**Recommendation.** **A.** ADR-010 continues to govern platform and provider secrets.
+
+**Status:** Proposed – **Product Owner confirmation required (OQ-22)**, because it touches the scope of approved ADR-010. Not approved.
